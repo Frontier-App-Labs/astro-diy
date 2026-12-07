@@ -12,6 +12,18 @@ Use the [parts list](PARTS.md) and [slicer settings](README.md#slicing). Shut do
 
 Stop if any check fails. Verify module revision, printer calibration, actual screw dimensions and clearance before modifying the model or printing the body. Check connector clearance by hand again during assembly.
 
+## Bench connections
+
+With wall power disconnected, make these connections before seating the boards in the enclosure.
+
+| Connection | Route and bench check |
+| --- | --- |
+| Picture and audio | Fit Waveshare HDMI bridge **C** between the Pi micro-HDMI socket it aligns with and the display HDMI input. On first boot, set the display to landscape and select the HDMI audio output. Verify the image orientation and sound. |
+| Touch and microphone | Fit USB bridge **D** between the display’s touch port and the lower Pi USB 3 socket. Fit the compact USB mic in the upper socket. Check touch near all four corners and record a short local audio test. |
+| Speaker | Use the display revision’s labeled speaker output and matching harness. Connect the one 8 Ω speaker to the two terminals of a single speaker channel. Leave the other channel unused. Do not join channels or assume that a return terminal is ground. |
+| Cooling and storage | Connect the cooler’s four-wire plug to the Pi 5 fan header. If using the X1001, fit the SSD and link the board to the Pi’s PCIe connector with its kit ribbon. Check latch and contact orientation in [Geekworm’s X1001 installation guide](https://wiki.geekworm.com/X1001). |
+| Power | The supply feeds the Pi USB-C power socket through the extension and right-angle adapter. Test the complete cable path under load before closing the heel. |
+
 ## Assemble the enclosure
 
 1. **Bench-test the electronics.** Connect the display, touch bridge, cooler, HAT, SSD, microphone and speaker per their vendor instructions. Check the picture, touch, recording, playback, storage and fan. Shut down and unplug. Fit the compact USB-C adapter with its receptacle pointing behind the board.

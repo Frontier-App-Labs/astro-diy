@@ -13,6 +13,7 @@
 | Assemble the unit | [Assembly and service guide](hardware/ASSEMBLY.md) |
 | Change a part or inspect the stack | [Parametric CAD](hardware/cad/) · [STEP enclosure](hardware/models/astro-enclosure.step) · [3D assembly and electronics](models/README.md) |
 | Run the interface on your Pi | [Astro Face software and setup](software/README.md) |
+| Run Home Assistant locally and connect your OpenClaw gateway | [Home control and permissions](docs/home-control.md) |
 | Share a fix or report a fit problem | [Contribution guide](CONTRIBUTING.md) |
 
 ## The reference build

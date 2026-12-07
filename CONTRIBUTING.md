@@ -10,6 +10,8 @@ Include the part name, model revision, filament, layer height, slicer, measured 
 
 Run `python3 tests/artifacts.py` at the project root, then `cd software && npm ci --ignore-scripts && npm test`. A [sample CI configuration](docs/ci-example.yml) runs the same checks.
 
+To rebuild the standalone print download from the checked-in models, run `python3 tools/package_prints.py /tmp/astro-print-files.zip`. It includes the seven STLs, parts list, assembly and printing guides, image, license and editable enclosure CAD.
+
 ## Propose a change
 
 1. Fork the project and make a branch for one change.

@@ -84,7 +84,7 @@ class ScenarioRun {
     }
   }
   answered(id, text = null) {
-    this.local('question-answered', { id, text }); this.step({ type: 'gateway', event: 'question.resolved', payload: { id } }, Date.now());
+    this.local('question-answered', { id, text }); this.step({ type: 'gateway', event: 'question.resolved', payload: { id, sessionKey: this.state.sessionKey } }, Date.now());
     if (this.waitingAt) { const w = this.waitingAt; this.play(null, w.index, w.t); }
   }
   local(name, data) { this.state = reduce(this.state, { type: 'local', name, ...data, at: Date.now() }); this.onState(this.state); }
@@ -191,7 +191,7 @@ export function startServer({ port = Number(process.env.ASTRO_FACE_PORT ?? 4173)
         else if (m.type === 'look-cancel') { run.camera?.putAway(); reply({ ok: true }); }
         else if (m.type === 'watch-close') { run.local('watch', { status: 'none' }); reply({ ok: true }); }
         else if (m.type === 'timer-dismiss') { run.local('home', { ...run.state.home, timers: run.state.home.timers.filter(t => t.id !== m.timerId) }); reply({ ok: true }); }
-        else if (m.type === 'abort') { run.stop(); run.speaker?.stop(); run.state = reduce(run.state, { type: 'gateway', event: 'chat', payload: { state: 'aborted' }, at: Date.now() }); viewer.push(run.state); reply({ ok: true }); }
+        else if (m.type === 'abort') { run.stop(); run.speaker?.stop(); run.state = reduce(run.state, { type: 'gateway', event: 'chat', payload: { state: 'aborted', sessionKey: run.state.sessionKey, runId: run.state.run?.runId }, at: Date.now() }); viewer.push(run.state); reply({ ok: true }); }
         else if (m.type === 'voice-toggle') { run.voiceToggle(); reply({ ok: true }); }
         else if (m.type === 'voice-cancel') { run.voiceCancel(); reply({ ok: true }); }
         else if (m.type === 'mute') { if (run.speaker) run.speaker.setMuted(Boolean(m.muted)); else run.local('speech', { muted: Boolean(m.muted) }); reply({ ok: true }); }

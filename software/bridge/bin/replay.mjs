@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 // Run a scenario through the reducer and print what the face would have been told, and when.
-//   node bin/replay.mjs web-search
+//   npm run replay -- workbench
+//   npm run replay -- --recorded <private-recording-name>
 import { initialState, reduce } from '../src/reducer.mjs';
 import { listScenarios, loadScenario } from '../src/scenario.mjs';
-const names = process.argv.slice(2).length ? process.argv.slice(2) : listScenarios().map(s => s.name);
+const args = process.argv.slice(2);
+const recorded = args[0] === '--recorded';
+if (recorded) args.shift();
+if (recorded && !args.length) {
+  console.error('Name the private recording to replay.');
+  process.exit(2);
+}
+const names = args.length ? args : listScenarios().map(s => s.name);
 for (const name of names) {
-  const sc = loadScenario(name);
+  const sc = loadScenario(name, { recorded });
   let s = initialState(); let lastPhase = null; const seenAct = new Map(); let lastPlan = ''; let lastQ = 0;
   console.log(`\n== ${name} (${sc.kind}, ${(sc.durationMs / 1000).toFixed(1)} s, ${sc.steps.length} inputs) ==`);
   const T = (t) => `${(t / 1000).toFixed(1).padStart(6)}s`;

@@ -1,24 +1,24 @@
-// Turns a recording (app/scenarios/recorded/*.jsonl) into the same inputs the live gateway
-// produces, so a scenario and a live turn go through identical code.
+// Run a synthetic script or an explicitly selected private recording through the live reducer.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONFIG_DIR } from './store.mjs';
-export const SCENARIO_DIRS = [path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scenarios', 'scripted'), path.join(CONFIG_DIR, 'recorded')];
+const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scenarios', 'scripted');
+const RECORDINGS = path.join(CONFIG_DIR, 'recorded');
 
-export function listScenarios() {
-  const out = [];
-  for (const dir of SCENARIO_DIRS) {
-    if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir).sort()) if (f.endsWith('.jsonl')) out.push({ name: f.slice(0, -6), file: path.join(dir, f), kind: path.basename(dir) });
-  }
-  return out;
+// The web preview and the default CLI replay only expose the bundled synthetic scripts.
+export function listScenarios({ recorded = false } = {}) {
+  const dir = recorded ? RECORDINGS : SCRIPTS;
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(f => f.isFile() && f.name.endsWith('.jsonl')).map(f => f.name).sort()
+    .map(f => ({ name: f.slice(0, -6), file: path.join(dir, f), kind: path.basename(dir) }));
 }
 
 /** Recording lines -> [{ t (ms from send), input }] in order. */
-export function loadScenario(name) {
-  const found = listScenarios().find(s => s.name === name);
+export function loadScenario(name, options) {
+  const found = listScenarios(options).find(s => s.name === name);
   if (!found) throw new Error(`no scenario named ${name}`);
   const rows = fs.readFileSync(found.file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
   const steps = [];

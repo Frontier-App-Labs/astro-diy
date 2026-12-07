@@ -53,7 +53,18 @@ for name, obj in pieces.items():
 bpy.ops.object.select_all(action='DESELECT')
 for obj in pieces.values():
     obj.select_set(True)
-bpy.ops.export_scene.gltf(filepath=str(ROOT / 'astro-assembly.glb'), export_format='GLB',
+# Standalone downloads also carry the same rights and notices as the source checkout.
+copyright_text = '\n\n'.join([
+    (ROOT.parent / 'LICENSE').read_text(encoding='utf-8').strip(),
+    'Raspberry Pi 5 geometry, tessellated from the manufacturer’s CAD.\n'
+    + (ROOT / 'src/models/raspberry-pi/LICENSE.txt').read_text(encoding='utf-8').strip(),
+    'JST B2B-XH-A connector, copyright 2019 René Pöschl (KiCad 3D library). '
+    'Original geometry converted to glTF and placed in the assembly.\n'
+    'https://github.com/KiCad/kicad-packages3D/blob/master/Connector_JST.3dshapes/'
+    'JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical.wrl\n'
+    + (ROOT / 'src/vendor/kicad/LICENSE.md').read_text(encoding='utf-8').strip(),
+])
+bpy.ops.export_scene.gltf(export_copyright=copyright_text, filepath=str(ROOT / 'astro-assembly.glb'), export_format='GLB',
     use_selection=True, export_cameras=False, export_lights=False, export_animations=False,
     export_extras=False)
 print(f'Exported {len(pieces)} named components.')

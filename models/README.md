@@ -1,6 +1,6 @@
 # Explore the assembly
 
-Open [astro-assembly.glb](astro-assembly.glb) in Blender or another glTF 2.0 viewer. The assembled model uses meters, and each component is individually selectable. In Blender, hide the visor, body, back plate and heel in the Outliner to inspect the stack behind the glass. The model shows the screen powered off.
+Open [astro-assembly.glb](astro-assembly.glb) in Blender or another glTF 2.0 viewer. The assembled model uses meters, and each component is individually selectable. In Blender, hide the visor, body, back plate and heel in the Outliner to inspect the stack behind the glass. The model shows the screen powered off. The GLB carries the Frontier, Raspberry Pi and KiCad notices in its glTF asset copyright field.
 
 | What to inspect | What the model shows |
 | --- | --- |

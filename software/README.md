@@ -6,7 +6,7 @@ This is the source-available software for the personal Astro build. Frontier's f
 
 ## Try it without accounts or hardware
 
-Use Node.js **22.19 or newer** and npm. Run the following commands from this directory.
+Install [Node.js](https://nodejs.org/en/download) **22.19 or newer** with npm. Check with `node --version` and `npm --version`. Download or clone this repository and open a terminal in its `software` directory.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -40,6 +40,8 @@ Restart the bridge after configuration changes. Keep service accounts scoped to 
 
 ## Start the kiosk
 
+For a new Pi, use [Raspberry Pi Imager](https://www.raspberrypi.com/software/) to install Raspberry Pi OS (64-bit) with the desktop on your chosen boot medium. Select the target carefully because imaging erases it. Finish first boot with your own local account, then run the account-free demo above to check the display and touchscreen.
+
 On Raspberry Pi OS Desktop with Chromium, run `bin/astro` from this directory to open a dedicated full-screen window. Install `curl` for startup checks. On Wayland, `wlr-randr` can provide the screen size and scaling. On another OS, open the local URL in a regular browser. Use `bin/astro welcome` or `bin/astro workbench` for a full-screen offline preview. These start a separate bridge and browser profile under the `preview` subdirectory, without reading the paired device’s settings. The live window defaults to port 4173 (`ASTRO_FACE_PORT`) and the preview to 4174 (`ASTRO_PREVIEW_PORT`). The launcher refuses to open a port already serving the other mode. Use `ASTRO_DEVICE_NAME` to choose how this Astro appears at pairing time.
 
 ## Data and access
@@ -48,7 +50,7 @@ The web server listens on IPv4 loopback. Browser commands require a matching loc
 
 Configuration and credentials go under `${XDG_CONFIG_HOME:-~/.config}/astro-diy`. Set `ASTRO_FACE_CONFIG_DIR` to use another private location outside this checkout. The configuration helper creates an owner-only directory and mode-0600 files. It does not print tokens. Remove the corresponding local configuration file to disable a service. Revoke tokens or paired devices at the source when retiring an installation. Do not share this directory, browser profiles or logs.
 
-The optional developer recorder (`bridge/bin/record.mjs`) writes only when invoked, in a separately created local gateway session. Gateway broadcasts must identify this conversation or its known active run. Each saved question from the gateway’s shared list must identify this conversation. Output stays under the private configuration directory. It may contain conversation text and tool results. Never publish it or copy it into the sample scenarios. The distributed fixtures were written specifically for this package.
+The optional developer recorder (`bridge/bin/record.mjs`) writes only when invoked, in a separately created local gateway session. Gateway broadcasts must identify this conversation or its known active run. Each saved question from the gateway’s shared list must identify this conversation. Output stays under the private configuration directory. It may contain conversation text and tool results. The web preview and default terminal replay load only the bundled scripts. To intentionally print one of your own recordings in a private terminal, run `npm run replay -- --recorded NAME`. Never publish a recording or copy it into the sample scenarios. The distributed fixtures were written specifically for this package.
 
 ## Reproduce the checks
 

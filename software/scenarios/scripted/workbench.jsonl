@@ -1,8 +1,8 @@
 {"t": 0, "kind": "req", "method": "chat.send", "params": {"sessionKey": "sample-session", "message": "Explain this sample task.", "idempotencyKey": "sample-request"}}
 {"t": 70, "kind": "res", "method": "chat.send", "ok": true, "result": {"runId": "sample-turn"}}
 {"t": 180, "kind": "event", "event": "agent", "payload": {"runId": "sample-turn", "sessionKey": "sample-session", "stream": "run_status", "data": {"phase": "preparing_context"}}}
-{"t": 440, "kind": "event", "event": "agent", "payload": {"runId": "sample-turn", "sessionKey": "sample-session", "stream": "tool", "data": {"phase": "start", "name": "sample_check", "toolCallId": "sample-tool", "title": "Checking sample steps"}}}
-{"t": 960, "kind": "event", "event": "agent", "payload": {"runId": "sample-turn", "sessionKey": "sample-session", "stream": "tool", "data": {"phase": "result", "name": "sample_check", "toolCallId": "sample-tool"}}}
+{"t": 440, "kind": "event", "event": "agent", "payload": {"runId": "sample-turn", "sessionKey": "sample-session", "stream": "item", "data": {"kind": "tool", "phase": "start", "name": "sample_check", "toolCallId": "sample-tool", "title": "Checking sample steps"}}}
+{"t": 960, "kind": "event", "event": "agent", "payload": {"runId": "sample-turn", "sessionKey": "sample-session", "stream": "item", "data": {"kind": "tool", "phase": "end", "status": "completed", "name": "sample_check", "toolCallId": "sample-tool"}}}
 {"t": 1150, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "delta", "deltaText": "I checked the two sample steps. "}}
 {"t": 1750, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "delta", "deltaText": "The workbench is ready."}}
 {"t": 3400, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "final", "stopReason": "stop", "message": {"role": "assistant", "content": [{"type": "text", "text": "I checked the two sample steps. The workbench is ready."}]}}}
