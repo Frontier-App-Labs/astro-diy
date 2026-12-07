@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.gcode
+*.blend1
+**/.venv/
+**/__pycache__/
+**/node_modules/
+.DS_Store

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain version</title>
+<!--
+  The plain version: the same state stream as the app, shown as an unstyled log.
+  It exists only as the baseline the designed app has to beat decisively (PLAYBOOK.md).
+  Deliberately no design. Do not improve it.
+-->
+<body>
+<h1>Agent (plain version)</h1>
+<p id="status">connecting…</p>
+<pre id="log"></pre>
+<form id="f"><input id="t" size="40" autocomplete="off"> <button>Send</button> <button type="button" id="stop">Stop</button></form>
+<script>
+const q = new URLSearchParams(location.search);
+const ws = new WebSocket(`ws://${location.host}/ws${location.search}`);
+const log = document.getElementById('log'), status = document.getElementById('status');
+let prev = null;
+const line = (s) => { log.textContent += s + '\n'; scrollTo(0, document.body.scrollHeight); };
+ws.onmessage = (e) => {
+  const m = JSON.parse(e.data); if (m.type !== 'state') return; const s = m.state;
+  const phase = s.run ? s.run.phase : 'idle';
+  status.textContent = `connection: ${s.connection.status} | phase: ${phase}${s.agent.model ? ' | model: ' + s.agent.model : ''}`;
+  if (!prev || (prev.run ? prev.run.phase : 'idle') !== phase) line(`[phase] ${phase}`);
+  for (const a of s.activity) { const b = prev?.activity.find(x => x.id === a.id); if (!b || b.status !== a.status) line(`[tool] ${a.name} ${a.status}: ${a.detail ?? a.title ?? ''}`); }
+  if (s.plan && JSON.stringify(s.plan.steps) !== JSON.stringify(prev?.plan?.steps)) line('[plan] ' + s.plan.steps.map(x => `${x.status}: ${x.step}`).join(' ; '));
+  for (const qn of s.questions) if (!prev?.questions.find(x => x.id === qn.id)) line(`[question] ${qn.items.map(i => i.question + ' (' + i.options.map(o => o.label).join(', ') + ')').join(' ')}`);
+  if (s.reply.text && s.reply.text !== prev?.reply.text) line('[reply so far] ' + s.reply.text.slice(-200));
+  for (const msg of s.messages) if (!prev?.messages.find(x => x.id === msg.id)) line(`[${msg.role}${msg.state !== 'ok' ? ' ' + msg.state : ''}] ${msg.text}`);
+  prev = s;
+};
+ws.onclose = () => { status.textContent = 'disconnected'; };
+document.getElementById('f').onsubmit = (e) => { e.preventDefault(); const t = document.getElementById('t'); ws.send(JSON.stringify({ type: 'send', text: t.value })); t.value = ''; };
+document.getElementById('stop').onclick = () => ws.send(JSON.stringify({ type: 'abort' }));
+</script>
+</body>
+</html>

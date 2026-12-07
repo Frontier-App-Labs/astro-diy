@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Prompt for settings and write them outside the checkout with private permissions."""
+import argparse
+import getpass
+import ipaddress
+import json
+import os
+from pathlib import Path
+import tempfile
+from urllib.parse import urlsplit
+
+
+def approved_url(value, kind):
+    value = value.strip()
+    u = urlsplit(value)
+    schemes = ('wss', 'ws') if kind == 'gateway' else ('https', 'http')
+    if (u.scheme not in schemes or not u.hostname or u.username is not None
+            or u.password is not None or u.query or u.fragment or any(c.isspace() for c in value)):
+        raise ValueError('Enter a service URL without credentials, query parameters or fragments.')
+    if u.scheme == schemes[1] and u.hostname != 'localhost':
+        try:
+            if not ipaddress.ip_address(u.hostname).is_loopback:
+                raise ValueError
+        except ValueError:
+            raise ValueError('Use TLS for a remote endpoint, or connect through a loopback tunnel.') from None
+    return value.rstrip('/')
+
+
+def save(directory, name, text):
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if directory.stat().st_mode & 0o077:
+        raise ValueError('Use an owner-only configuration directory (mode 0700).')
+    with tempfile.NamedTemporaryFile('w', dir=directory, delete=False) as temp:
+        try:
+            temp.write(text)
+            temp.flush()
+            os.fchmod(temp.fileno(), 0o600)
+            os.replace(temp.name, directory / name)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def ask_toggle(prompt):
+    return input(prompt + ' [y/N] ').strip().lower() in ('y','yes')
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('service', choices=('gateway','home','stt','tts','camera','home-cameras','wake','echo'))
+    kind=parser.parse_args().service
+    config=Path(os.environ.get('ASTRO_FACE_CONFIG_DIR') or Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'astro-diy').expanduser().resolve()
+    if config.is_relative_to(Path(__file__).resolve().parents[2]):
+        parser.exit(2,'Choose a private configuration directory outside this checkout.\n')
+    if kind in ('camera','home-cameras','wake','echo'):
+        prefs_path=config/'prefs.json'
+        prefs=json.loads(prefs_path.read_text()) if prefs_path.is_file() else {}
+        key={'camera':'localCamera','home-cameras':'homeCameras','wake':'wake','echo':'echoCancel'}[kind]
+        prompts={'camera':'Allow this device to detect a camera and capture on request?',
+                 'home-cameras':'Allow live views and doorbell images from Home Assistant?',
+                 'wake':'Allow listening for a wake phrase while the live UI is open? Audio snippets go to your configured STT service.',
+                 'echo':'Enable PipeWire echo cancellation for full-duplex voice?'}
+        prefs[key]=ask_toggle(prompts[kind])
+        if kind=='wake' and prefs[key]:
+            prefs['wakePhrase']=(input('Wake phrase [Hey Astro]: ').strip() or 'Hey Astro')[:64]
+        if kind=='home-cameras':
+            prefs['motionPopups']=prefs[key] and ask_toggle('Show live camera views automatically on motion?')
+        save(config,'prefs.json',json.dumps(prefs)+'\n')
+    else:
+        prefix={'gateway':'OPENCLAW_GATEWAY','home':'ASTRO_HA','stt':'ASTRO_STT','tts':'ASTRO_TTS'}[kind]
+        endpoint=approved_url(input('Service URL (full endpoint for speech): '),kind)
+        token=getpass.getpass('Service token (hidden): ').strip()
+        if kind=='home' and not token: raise ValueError('Home Assistant requires an access token.')
+        data={prefix+'_URL':endpoint,prefix+'_TOKEN':token}
+        if kind in ('stt','tts'):
+            data[prefix+'_MODEL']=input('Model (blank uses service default): ').strip()
+        if kind=='tts': data[prefix+'_VOICE']=input('Voice (blank uses service default): ').strip()
+        if any(any(ord(c)<32 for c in v) for v in data.values()):raise ValueError('Each setting must be one line.')
+        file={'gateway':'gateway','home':'ha','stt':'stt','tts':'tts'}[kind]+'.env'
+        save(config,file,''.join(f'{k}={v}\n' for k,v in data.items()))
+    print('Saved privately. Restart the bridge to apply this setting.')
+
+
+if __name__=='__main__':
+    try: main()
+    except (ValueError,OSError,KeyboardInterrupt) as exc: raise SystemExit(str(exc) or 'Cancelled.')

@@ -1,0 +1,56 @@
+/* The stage: his visor (an SVG underneath) and, in the dark around it, the words and controls
+   (HTML on top). Positions come from the layout in app.js, so one place decides where things sit. */
+#glass { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#glass .dim { fill: var(--helmet); opacity: 0; transition: opacity 1.6s ease; pointer-events: none; }
+#glass.asleep .dim { opacity: 0.55; }
+#glass .ring { fill: none; stroke: var(--word); stroke-linejoin: round; opacity: 0; pointer-events: none; }
+#stage { position: fixed; inset: 0; font-size: var(--read); line-height: var(--line); }
+#stage > * { position: absolute; }
+/* Things arrive from the side they live on, a short way, and leave the same way: one way of appearing. */
+.zone { transition: opacity 0.28s ease, transform 0.34s var(--ease); }
+.zone.off { opacity: 0; pointer-events: none; }
+#you.off { transform: translateY(-8px); }
+#caption.off, #said.off { transition-duration: 0s; }   /* the line under him and his words share one place: the one leaving is gone before the other arrives, never both */
+#caption.off, #said.off, #strip.off { transform: translateY(8px); }
+#feed.off, #house-out.off { transform: translateX(14px); }
+#tracker.off, #house-in.off { transform: translateX(-14px); }
+#trail.off { transform: translateY(8px); }
+#card.off { transform: scale(0.97); }
+#card:not(.off), #tracker:not(.off), #trail:not(.off) { transition-delay: 0.2s; }   /* a card arrives once he has made room for it, never over his face */
+.zone.faint { opacity: 0.3; }
+@media (prefers-reduced-motion: reduce) { .zone, #glass .dim { transition: none !important; } }
+.reduced .zone, .reduced #glass .dim { transition: none !important; }
+.nocursor, .nocursor * { cursor: none !important; }
+
+/* A block: his rounded square, used for every control. */
+.block { display: inline-flex; align-items: center; justify-content: center; gap: 0.5em; min-width: var(--target); min-height: var(--target); padding: 0 0.9em; border: 0; border-radius: calc(var(--target) * 0.16); background: var(--helmet-up); color: var(--word); font: 620 var(--label)/1 var(--font); letter-spacing: 0.01em; cursor: pointer; touch-action: manipulation; transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease; }
+.block:active, .block.down { transform: scale(0.94); }
+.block.square { padding: 0; width: var(--target); }
+.block svg { width: 50%; height: 50%; display: block; }
+.block svg rect { fill: currentColor; }
+.block[aria-pressed="true"] { background: var(--word); color: var(--ink); }
+.block:focus-visible { outline: 4px solid var(--word); outline-offset: 3px; }
+.block[hidden] { display: none; }
+/* A sense that is switched off is dim. One that is open and waiting carries a small light in his blue. */
+.block.dim { color: var(--word-faint); }
+.block.live { position: relative; }
+.block.live::after { content: ""; position: absolute; right: 13%; top: 13%; width: 15%; height: 15%; border-radius: 22%; background: var(--glass); }
+
+#touch-face { background: transparent; border: 0; padding: 0; cursor: pointer; border-radius: 18%; }
+#touch-face:focus-visible { outline: 4px solid var(--word); outline-offset: -6px; }
+.rail { display: flex; gap: 12px; }
+.tall .rail { gap: 11px; }
+#leave { background: transparent; color: var(--word-faint); }
+#leave svg { width: 40%; height: 40%; }
+/* Stop is the one loud control, and only while there is something to stop. */
+#stop { background: var(--word); color: var(--ink); font-weight: 700; transition: opacity 0.2s ease, transform 0.3s var(--ease); }
+#stop.off { opacity: 0; pointer-events: none; transform: translateY(10px); }
+#stop.down { background: var(--word-dim); }
+#stop .sq { width: 0.62em; height: 0.62em; border-radius: 0.12em; background: var(--ink); display: inline-block; }
+
+/* What you said: above him in landscape, under him in portrait. */
+#you { overflow-wrap: anywhere; color: var(--word-dim); font-size: var(--label); font-weight: 600; line-height: 1.28; text-align: center; text-wrap: balance; overflow: hidden; max-height: calc(2em * 1.28 + 3px); padding: 0 0.5em; }   /* two lines, fitted to a whole word in app.js */   /* (the side room keeps the three dots of a shortened line whole) */
+#you .mark { display: inline-block; width: 0.5em; height: 0.5em; border-radius: 0.1em; background: var(--glass); margin-right: 0.5em; vertical-align: 0.08em; }
+#you.undone { color: var(--word-faint); }
+#you.undone .mark { background: none; box-shadow: inset 0 0 0 2px var(--word-faint); }   /* a hollow mark: this one did not finish */
+#you .note { color: var(--word-dim); font-weight: 480; }

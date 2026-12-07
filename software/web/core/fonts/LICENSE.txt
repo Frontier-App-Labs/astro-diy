@@ -1,0 +1,4 @@
+Atkinson Hyperlegible Next, Copyright 2020-2024 Braille Institute of America, Inc.
+Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org).
+Variable font (weight 200-800), latin subset, as served by Google Fonts on 2026-11-29.
+Stored here so the app never loads anything from the internet.

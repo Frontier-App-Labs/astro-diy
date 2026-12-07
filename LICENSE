@@ -1,0 +1,35 @@
+Astro Personal Build License, version 1.0
+Copyright 2026 Frontier App Labs and the respective contributors.
+
+1. Scope. These terms cover the original Astro design files, models, software
+and documentation made available under this license ("Astro materials"). Each
+rights holder grants the following permissions for the rights they control.
+
+2. Personal builds. You may download, study, run, copy, modify and repair the
+Astro materials and make physical units for your own personal, noncommercial
+use. You may give another personal builder a unit or recover your documented
+parts, printing and shipping costs without marking them up. You may share
+the materials and improvements without charge, including
+in public forks and pull requests, if you retain this license and the notices,
+identify your changes, and offer the shared Astro materials under these same
+terms. No fee, registration or purchase from Frontier is required.
+
+3. For-profit sales. This license does not authorize selling the Astro materials,
+copies or modified versions of them, or physical units made using them, for
+profit. It does not authorize commercial product distribution, paid hosting
+of Astro software, or licensing these materials for a fee. Buying components
+or paying a printing service to fabricate parts for your own personal build
+is permitted. Contact Frontier App Labs for separate commercial permission.
+
+4. Third-party material. This license does not replace or narrow the licenses
+of third-party software, fonts, models or other material. See THIRD-PARTY.md
+and the notices distributed with those files. No trademark license or right
+to claim endorsement is granted. Rights and exceptions you have independently
+of this license remain unchanged.
+
+5. No warranty. To the extent allowed by law, the Astro materials are provided
+as is, without any warranty, including merchantability, fitness for a
+particular purpose or noninfringement. You are responsible for checking fit,
+electrical compatibility and the safe operation of your own build. To the
+extent allowed by law, the rights holders are not liable for losses arising
+from the materials or your use of them.

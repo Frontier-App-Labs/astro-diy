@@ -1,0 +1,6 @@
+# Tested with CPython 3.12 on Linux x86_64.
+cadquery==2.8.0
+cadquery-ocp==7.9.3.1.1
+numpy==2.5.5
+shapely==2.2.0
+trimesh==5.2.2

@@ -1,0 +1,35 @@
+/* One source for colour, type and size. Sizes switch with the panel's orientation. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/AtkinsonHyperlegibleNext-latin.woff2") format("woff2");
+  font-weight: 200 800; font-style: normal; font-display: block;
+}
+/* Pictographs the agent writes (a tick, a calendar). This Pi has no font for them, so they showed as
+   empty boxes. One colour, the colour of the words around them; fetched only when one appears. */
+@font-face {
+  font-family: "Astro Pictographs";
+  src: url("fonts/NotoEmoji.ttf") format("truetype");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+  unicode-range: U+200D, U+20E3, U+2190-21FF, U+231A-23FF, U+24C2, U+25A0-27BF, U+2900-297F, U+2B00-2BFF, U+3030, U+303D, U+3297, U+3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
+}
+:root {
+  --glass: #016afa;      /* his visor. The one large bright thing on screen */
+  --ink: #000;           /* him */
+  --word: #fff;          /* words */
+  --helmet: #050c20;     /* the dark around him: everything that is not him sits on this */
+  --helmet-up: #10214f;  /* a surface raised from it: controls, calm cards */
+  --signal: #ffd23f;     /* only when he needs you */
+  --word-dim: rgba(255, 255, 255, 0.8);
+  --word-faint: rgba(255, 255, 255, 0.62);   /* the quietest words: still 7 to 1 on the dark */
+  --mark-faint: rgba(255, 255, 255, 0.34);   /* an empty mark (a step not yet done): 3 to 1 on the dark */
+  --font: "Atkinson Hyperlegible Next", "Astro Pictographs", system-ui, sans-serif;
+  --ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+  /* landscape, 1462 x 822 */
+  --plan: 44px; --step: 30px; --said: 34px; --live: 34px; --read: 30px; --caption: 28px; --label: 27px; --big: 68px; --target: 84px; --gap: 24px; --line: 1.36;
+}
+@media (orientation: portrait) {
+  :root { --plan: 28px; --step: 20px; --said: 23px; --live: 23px; --read: 19.5px; --caption: 19px; --label: 17px; --big: 40px; --target: 56px; --gap: 16px; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--helmet); color: var(--word); font-family: var(--font); font-weight: 480; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; user-select: none; }
+.face rect { fill: var(--ink); }

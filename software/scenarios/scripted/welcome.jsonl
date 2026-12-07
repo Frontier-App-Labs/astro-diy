@@ -1,0 +1,6 @@
+{"t": 0, "kind": "req", "method": "chat.send", "params": {"sessionKey": "sample-session", "message": "What can I try here?", "idempotencyKey": "sample-request"}}
+{"t": 70, "kind": "res", "method": "chat.send", "ok": true, "result": {"runId": "sample-turn"}}
+{"t": 1150, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "delta", "deltaText": "This is the offline Astro demo. "}}
+{"t": 1750, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "delta", "deltaText": "Tap the face or type to try the controls. "}}
+{"t": 2350, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "delta", "deltaText": "No microphone or account is connected."}}
+{"t": 3400, "kind": "event", "event": "chat", "payload": {"sessionKey": "sample-session", "runId": "sample-turn", "state": "final", "stopReason": "stop", "message": {"role": "assistant", "content": [{"type": "text", "text": "This is the offline Astro demo. Tap the face or type to try the controls. No microphone or account is connected."}]}}}

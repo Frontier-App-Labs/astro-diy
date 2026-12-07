@@ -1,0 +1,171 @@
+{
+  "units": "mm",
+  "device_to_counter": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.573576436351046,
+      -0.8191520442889918,
+      0.0
+    ],
+    [
+      0.0,
+      0.8191520442889918,
+      0.573576436351046,
+      65.5
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "parts": [
+    {
+      "name": "glass",
+      "file": "glass.stl",
+      "material": "glass"
+    },
+    {
+      "name": "display-lcd",
+      "file": "display-lcd.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "display-pcb",
+      "file": "display-pcb.stl",
+      "material": "pcb"
+    },
+    {
+      "name": "display-corner-standoffs",
+      "file": "display-corner-standoffs.stl",
+      "material": "brass"
+    },
+    {
+      "name": "display-parts",
+      "file": "display-parts.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "display-flex",
+      "file": "display-flex.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "screen-screws",
+      "file": "screen-screws.stl",
+      "material": "metal"
+    },
+    {
+      "name": "pi-pcb",
+      "file": "pi-pcb.stl",
+      "material": "pcb"
+    },
+    {
+      "name": "pi-ports",
+      "file": "pi-ports.stl",
+      "material": "metal"
+    },
+    {
+      "name": "pi-small-parts",
+      "file": "pi-small-parts.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "standoffs",
+      "file": "standoffs.stl",
+      "material": "brass"
+    },
+    {
+      "name": "standoffs-upper",
+      "file": "standoffs-upper.stl",
+      "material": "brass"
+    },
+    {
+      "name": "cooler",
+      "file": "cooler.stl",
+      "material": "aluminium"
+    },
+    {
+      "name": "x1001-board",
+      "file": "x1001-board.stl",
+      "material": "pcb-black"
+    },
+    {
+      "name": "ssd",
+      "file": "ssd.stl",
+      "material": "pcb-black"
+    },
+    {
+      "name": "m2-socket",
+      "file": "m2-socket.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "x1001-5v-socket",
+      "file": "x1001-5v-socket.stl",
+      "material": "white-plastic"
+    },
+    {
+      "name": "pcie-ribbon",
+      "file": "pcie-ribbon.stl",
+      "material": "brass"
+    },
+    {
+      "name": "usb-c-adapter",
+      "file": "usb-c-adapter.stl",
+      "material": "plug"
+    },
+    {
+      "name": "bridge-hdmi",
+      "file": "bridge-hdmi.stl",
+      "material": "pcb-blue"
+    },
+    {
+      "name": "bridge-usb",
+      "file": "bridge-usb.stl",
+      "material": "pcb-blue"
+    },
+    {
+      "name": "speaker",
+      "file": "speaker.stl",
+      "material": "black-plastic"
+    },
+    {
+      "name": "speaker-pad",
+      "file": "speaker-pad.stl",
+      "material": "rubber"
+    },
+    {
+      "name": "ring",
+      "file": "ring.stl",
+      "material": "case"
+    },
+    {
+      "name": "body",
+      "file": "body.stl",
+      "material": "case"
+    },
+    {
+      "name": "lid",
+      "file": "lid.stl",
+      "material": "case"
+    },
+    {
+      "name": "heel",
+      "file": "heel.stl",
+      "material": "case"
+    },
+    {
+      "name": "mic-dongle",
+      "file": "mic-dongle.stl",
+      "material": "white-plastic"
+    }
+  ]
+}

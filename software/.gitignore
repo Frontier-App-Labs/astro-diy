@@ -1,0 +1,14 @@
+node_modules/
+*.log
+.env
+*.env
+*.pem
+*.key
+device*.json
+session.json
+dev-session.json
+prefs.json
+recorded/
+window/
+coverage/
+__pycache__/

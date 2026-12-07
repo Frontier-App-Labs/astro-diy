@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Astro</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="core/tokens.css">
+<link rel="stylesheet" href="core/app.css">
+<link rel="stylesheet" href="units/activity/activity.css">
+<link rel="stylesheet" href="units/chat/chat.css">
+<link rel="stylesheet" href="units/tasks/tasks.css">
+<link rel="stylesheet" href="units/voice/voice.css">
+<body>
+<svg id="glass" role="img" aria-label="His face"></svg>
+<main id="stage">
+  <button id="touch-face" type="button" aria-label="Talk to him"></button>
+  <div id="you" class="zone off" aria-label="What you said"><i class="mark"></i><span class="text"></span><span class="note"></span></div>
+  <div id="caption" class="zone off" role="status" aria-live="polite"></div>
+  <div id="said" class="zone off" aria-live="off"></div>
+  <div id="feed" class="zone off" aria-label="What he is doing"></div>
+  <div id="strip" class="zone off empty" role="status" aria-label="What he is doing"></div>
+  <div id="house-in" class="zone off readout" aria-label="Inside the house"></div>
+  <div id="house-out" class="zone off readout" aria-label="Outside"></div>
+  <div id="timers" class="zone off" aria-label="Timers"></div>
+  <aside id="tracker" class="zone off" aria-label="Plan"></aside>
+  <div id="trail" class="zone off" aria-label="What he has done"></div>
+  <section id="reading" class="zone off" aria-label="Conversation" tabindex="-1"></section>
+  <div id="watch" class="zone off" aria-label="Camera"></div>
+  <div id="card" class="zone off"></div>
+  <div id="composer" class="zone off"></div>
+  <div id="keys" class="zone off" aria-label="Keyboard"></div>
+  <div id="tools" class="zone rail"></div>
+  <div id="senses" class="zone rail"></div>
+  <button id="stop" type="button" class="block off"></button>
+</main>
+<script type="module" src="core/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/* Voice. The visor's outline lights with the owner's voice. His own words are captioned under him:
+   two lines at a time, the words turning bright as the sound reaches them. */
+#glass .ring { transition: opacity 0.12s linear; }
+#said { font-size: var(--said); line-height: 1.22; font-weight: 580; text-align: center; overflow: hidden; height: calc(var(--said) * 1.22 * 2) !important; }   /* whole lines only: a line is never cut through */
+.tall #said { height: calc(var(--said) * 1.22 * 3) !important; }
+#said .roll { transition: transform 0.3s var(--ease); text-wrap: pretty; }
+#said .w { color: var(--word-faint); transition: color 0.14s linear; }
+#said .w.lit { color: var(--word); }
+#said.arriving .w { color: var(--word-dim); }
+.reduced #said .w, .reduced #said .roll { transition: none; }

@@ -1,0 +1,37 @@
+/* The plan. Beside him on the left in landscape, under the conversation in portrait: the count, its
+   blocks, and the steps round the one in hand. Sized to be read from arm's length: the count and the
+   step in hand are the largest words on the screen after his own.
+   Done, in hand and to do are told apart without colour: filled, white and blinking, outlined. */
+#tracker { color: var(--word); display: flex; flex-direction: column; overflow: hidden; }
+#tracker .head { display: flex; flex-direction: column; gap: 12px; margin: 0 0 18px; }
+#tracker h2 { margin: 0; font-size: var(--plan); font-weight: 680; line-height: 1.1; color: var(--word); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tracker .segs { display: flex; gap: 7px; }
+#tracker .segs i { flex: 1 1 0; max-width: 44px; height: var(--label); border-radius: 6px; box-shadow: inset 0 0 0 3px var(--mark-faint); }   /* to do: an outline, as tall as a line of text */
+#tracker .segs i.done { background: var(--glass); box-shadow: none; }
+#tracker .segs i.doing { background: var(--word); box-shadow: none; animation: eye 3.8s infinite; }
+/* Too many steps to count: one bar, outlined; the done part filled, a white tip where he is. */
+#tracker .segs.long { gap: 0; height: var(--label); border-radius: 6px; box-shadow: inset 0 0 0 3px var(--mark-faint); overflow: hidden; }
+#tracker .segs.long i { flex: none; max-width: none; border-radius: 0; box-shadow: none; }
+#tracker .segs.long i.doing { width: 14px; }
+#tracker ol { list-style: none; margin: 0; padding: 0; overflow: hidden; min-height: 0; flex: 1; }
+#tracker li { display: flex; gap: 14px; align-items: flex-start; font-size: var(--step); line-height: 1.2; padding: 0.3em 0; color: var(--word-dim); }   /* to do */
+#tracker li.done { color: var(--word-faint); }                                  /* done: quieter than what is still to come */
+#tracker li .mark { flex: none; width: 0.7em; height: 0.7em; margin-top: 0.25em; border-radius: 0.16em; box-shadow: inset 0 0 0 3px var(--mark-faint); }
+#tracker li span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+#tracker li.done .mark { background: var(--glass); box-shadow: none; }
+#tracker li.doing { color: var(--word); font-weight: 620; font-size: var(--plan); line-height: 1.12; padding: 0.2em 0; }
+#tracker li.doing span:last-child { -webkit-line-clamp: 4; }
+#tracker li span:last-child { text-wrap: balance; }   /* a step that wraps does so evenly, never leaving one word alone on its last line */                    /* the step in hand is never the one cut short */
+#tracker li.doing .mark { width: 0.5em; height: 0.5em; margin-top: 0.32em; background: var(--word); box-shadow: none; animation: eye 3.8s infinite; }
+#tracker.finished ol { display: none; }
+#tracker.finished .head { margin-bottom: 0; }
+.reduced #tracker .doing, .reduced #tracker li.doing .mark { animation: none; }
+@media (prefers-reduced-motion: reduce) { #tracker .segs i.doing, #tracker li.doing .mark { animation: none; } }
+.tall #tracker .head { flex-direction: row; align-items: center; gap: 12px; margin: 0 0 8px; }
+.tall #tracker .segs { flex: 1; }
+.tall #tracker .segs i { max-width: 30px; border-radius: 4px; }
+.tall #tracker .segs.long { border-radius: 4px; }
+.tall #tracker .segs.long i { max-width: none; border-radius: 0; }
+.tall #tracker li { gap: 10px; padding: 0.22em 0; }
+.tall #tracker li span:last-child { -webkit-line-clamp: 1; }
+.tall #tracker li.doing span:last-child { -webkit-line-clamp: 2; }

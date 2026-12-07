@@ -1,0 +1,92 @@
+/* The conversation in writing. No bubbles: your lines carry a small blue mark, his are plain. */
+#reading { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 calc(100% - 20px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 calc(100% - 20px), transparent 100%); padding: 22px 0 18px; touch-action: pan-y; }
+#reading::-webkit-scrollbar { display: none; }
+/* A mark at the edge shows where in the writing you are, when there is more than fits. */
+#reading-mark { position: absolute; width: 5px; border-radius: 3px; background: var(--mark-faint); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+#reading .you { color: var(--word-dim); font-size: var(--label); font-weight: 600; line-height: 1.3; margin: 1.1em 0 0.45em; padding-left: 1.1em; position: relative; overflow-wrap: anywhere; }
+#reading .you::before { content: ""; position: absolute; left: 0; top: 0.36em; width: 0.5em; height: 0.5em; border-radius: 0.1em; background: var(--glass); }
+#reading .you:first-child { margin-top: 0; }
+#reading .you.queued::after { content: " · waits its turn"; color: var(--word-faint); font-weight: 480; }
+#reading .him { color: var(--word); overflow-wrap: anywhere; }
+#reading .him p { margin: 0 0 0.62em; }
+#reading .him p:last-child { margin-bottom: 0; }
+#reading .him strong { font-weight: 720; }
+#reading .him code { font-family: inherit; background: var(--helmet-up); border-radius: 0.2em; padding: 0 0.22em; }
+#reading .him .item { display: block; padding-left: 1.05em; position: relative; margin: 0 0 0.3em; }
+#reading .him .item::before { content: ""; position: absolute; left: 0.1em; top: 0.5em; width: 0.36em; height: 0.36em; border-radius: 0.07em; background: var(--word-dim); }
+#reading .him.cut::after, #reading .him.failed::after { display: block; margin-top: 0.4em; font-size: var(--label); color: var(--word-faint); font-weight: 620; }
+#reading .him.cut::after { content: "Stopped here."; }
+#reading .him.failed::after { content: "This answer was cut off."; }
+#reading:empty::before { content: "Nothing said yet. Tap him and talk, or type."; display: block; text-align: center; color: var(--word-faint); font-size: var(--label); }
+
+#composer { display: flex; gap: 12px; align-items: flex-end; }
+/* The field wraps; it grows upward to three lines, then scrolls inside itself with a fade at the top. */
+#composer textarea { flex: 1; min-width: 0; height: var(--target); min-height: var(--target); resize: none; border: 0; outline: 0; border-radius: calc(var(--target) * 0.16); background: var(--helmet-up); color: var(--word); font: 480 var(--read)/1.25 var(--font); padding: calc((var(--target) - 1.25em) / 2) 0.8em; caret-color: var(--signal); overflow-y: auto; scrollbar-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+#composer textarea::-webkit-scrollbar { display: none; }
+#composer textarea.over { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.3em); mask-image: linear-gradient(to bottom, transparent 0, #000 1.3em); }
+#composer textarea::placeholder { color: var(--word-faint); }
+#composer textarea:focus-visible { box-shadow: 0 0 0 3px var(--word-dim); }
+#composer.own .send { display: none; }
+#keys.off, #composer.off { transition-duration: 0s; }   /* they go at once, so nothing is ever drawn over his face while he grows back */
+#keys:not(.off), #composer:not(.off) { transition-delay: 0.16s; }   /* and come once he has made room */
+#composer.blank .send, #keys.blank .key.go .cap { opacity: 0.45; }   /* nothing to send yet */   /* his keyboard has its own Send: one Send on screen */
+
+/* Cards: something that needs the owner. Yellow only when he is the one waiting on you. */
+#card { color: var(--ink); font-size: var(--label); line-height: 1.26; display: flex; flex-direction: column; }
+#card .slab { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+#card .slab { background: var(--signal); border-radius: calc(var(--target) * 0.2); padding: 0.8em 0.85em 0.85em; }
+#card .slab.calm { background: var(--helmet-up); color: var(--word); }
+#card h2 { margin: 0 0 0.25em; font-size: var(--label); font-weight: 700; letter-spacing: 0.01em; opacity: 0.66; }
+#card .q { font-size: var(--said); line-height: 1.22; font-weight: 660; margin: 0 0 0.55em; overflow-wrap: anywhere; }   /* what you must act on is the largest thing on the card */
+#card .slab.brief { padding: 0.6em 0.85em 0.65em; } #card .slab.brief .q { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#card .choices { display: flex; flex-wrap: wrap; gap: 0.3em; }
+#card .choices .block { flex: 1 1 auto; justify-content: flex-start; text-align: left; font-size: var(--read); line-height: 1.15; padding-top: 0.35em; padding-bottom: 0.35em; }   /* an answer is one step larger than the label above it */
+#card .slab .block { background: var(--ink); color: var(--word); }
+#card .slab .block.quiet { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink); }
+#card .slab.calm .block { background: rgba(255, 255, 255, 0.16); color: var(--word); box-shadow: none; }
+#card .heard { font-weight: 560; color: var(--word); margin: 0 0 0.6em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.tall #card .heard { -webkit-line-clamp: 3; }
+#card .timer { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.16); overflow: hidden; margin: 0 0 0.7em; }
+#card .timer i { display: block; height: 100%; width: 100%; background: var(--glass); transform-origin: left center; }
+#card .row { display: flex; gap: 0.4em; flex-wrap: wrap; }
+#card .row .block { flex: 1 1 0; }
+#card .mono { font-size: var(--said); line-height: 1.22; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; overflow-wrap: anywhere; font-weight: 700; } #card .mono span { display: inline-block; }
+#card .small { line-height: 1.26; margin: 0.5em 0 0; opacity: 0.8; }
+#card .cmd { font-weight: 620; line-height: 1.3; opacity: 0.86; } #card .cmd span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }   /* each word whole; only one longer than the card is broken */
+#card .q + .cmd { margin-top: -0.3em; }
+/* A tapped answer waits a moment before it goes: a bar runs out, and until then it can be taken back. */
+#card .take { display: none; }
+#card .slab.picked h2 .label { display: none; } #card .slab.picked h2 .take { display: inline; }   /* the label says what will happen, in the place it already has: nothing moves */
+#card .choices .block { position: relative; overflow: hidden; }
+#card .block .run { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--ink); transform-origin: left center; transform: scaleX(0); }
+#card .slab.picked .block.chosen .run { animation: runout 1.5s linear forwards; }
+@keyframes runout { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+/* A picture he took. Shown whole, small: it is there to confirm what he saw, not to be studied. */
+#card .seen { display: block; width: 100%; height: auto; border-radius: 10px; margin: 0.2em 0 0.5em; background: var(--helmet); }
+.tall #card .seen { width: auto; max-width: 100%; max-height: 100px; margin-left: auto; margin-right: auto; }   /* small enough that both buttons keep their full height under it */
+html:not(.tall) #card .row.stack { flex-direction: column; }
+html:not(.tall) #card .row.stack .block { flex: none; }
+#card .slab.calm .small { color: var(--word-dim); opacity: 1; margin: 0 0 0.5em; }
+#reading .you.pictured::after { content: " (with a picture)"; color: var(--word-faint); font-weight: 480; }
+/* A choice you tapped stays lit for a moment and the others step back, so you see what you picked. */
+#card .slab.picked .block { opacity: 0.35; transition: opacity 0.12s ease; }
+#card .slab.picked .block.chosen { opacity: 1; background: var(--word); color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink); }
+
+/* His own keyboard (shown only when no real one is connected). Keys are his blocks; the one under
+   the finger turns white the moment it is touched. A key answers over its whole pitch, so there are
+   no dead gaps between keys: the button is the pitch and the cap inside it is what is drawn. */
+#keys { display: flex; flex-direction: column; touch-action: none; }
+#keys .row { display: flex; justify-content: center; flex: 1; min-height: 0; }
+#keys .key { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 3px; display: flex; cursor: pointer; color: var(--word); font: 560 var(--read)/1 var(--font); }
+#keys .key .cap { flex: 1; min-width: 0; border-radius: 12px; background: var(--helmet-up); display: flex; align-items: center; justify-content: center; gap: 0.4em; }
+#keys .key.wide { flex: 1.5 1 0; }
+#keys .key.space { flex: 5 1 0; }
+#keys .key.tool { color: var(--word-dim); font-size: var(--label); font-weight: 640; }
+#keys .key.tool .cap { background: #0b173a; }
+#keys .key.go { font-size: var(--label); font-weight: 680; }
+#keys .key.go .cap { background: var(--glass); }
+#keys .key svg { width: 30px; height: 30px; display: block; } #keys .key svg rect { fill: currentColor; }
+#keys .key.go svg { width: 24px; height: 24px; }
+#keys .key[aria-pressed="true"] .cap { background: var(--word-dim); color: var(--ink); }
+#keys .key.down .cap { background: var(--word); color: var(--ink); }
+.tall #keys .key { padding: 3px 2.5px; } .tall #keys .key.wide { flex: 1.25 1 0; } .tall #keys .key.space { flex: 3 1 0; } .tall #keys .key .cap { border-radius: 8px; } .tall #keys .key svg { width: 20px; height: 20px; } .tall #keys .key.go svg { display: none; }

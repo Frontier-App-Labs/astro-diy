@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Face lab</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="core/tokens.css">
+<style>svg{position:fixed;inset:0;width:100%;height:100%}text{font:600 20px var(--font);fill:#fff}</style>
+<!-- A workbench for looking at his faces. Not part of the app.
+     ?state=thinking[&tool=search][&smile=1][&level=0.7][&reduced=1][&cell=30]   one face on the real glass
+     ?sheet=1                                                                     every state at once -->
+<svg id="s"></svg>
+<script type="module">
+import { visorPath, fitVisor, HIM, FACE } from './core/geometry.js';
+import { Clock } from './core/spring.js';
+import { Face } from './units/face/face.js';
+const q = new URLSearchParams(location.search); const svg = document.getElementById('s'); const NS = 'http://www.w3.org/2000/svg';
+const W = innerWidth, H = innerHeight; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); svg.appendChild(e); return e; };
+const reduced = q.get('reduced') === '1';
+const faces = []; const clock = new Clock();
+if (q.get('sheet')) {
+  el('rect', { width: W, height: H, fill: '#016afa' });
+  const states = [['idle', {}], ['idle', { smile: true }], ['attentive', {}], ['listening', {}], ['heard', {}], ['waking', {}], ['thinking', {}], ['working', { tool: 'search' }], ['working', { tool: 'read' }], ['talking', {}], ['asking', {}], ['pleased', {}], ['stopped', {}], ['trouble', {}], ['away', {}], ['pairing', {}], ['asleep', {}]];
+  const cols = W > H ? 6 : 3, rows = Math.ceil(states.length / cols); const cw = W / cols, ch = H / rows; const cell = Math.min(cw / 21, ch / 20);
+  states.forEach(([st, o], i) => { const f = new Face(svg, { reducedMotion: reduced }); const cx = cw * (i % cols + 0.5), cy = ch * (Math.floor(i / cols) + 0.46); f.place({ cx, cy, cell }, true); f.set(st, o); if (st === 'listening' || st === 'talking') f.demoLevel = true; faces.push(f);
+    el('text', { x: cx, y: cy + cell * 9.6, 'text-anchor': 'middle' }).textContent = st + (o.tool ? ' · ' + o.tool : '') + (o.smile ? ' · smile' : ''); });
+} else {
+  el('rect', { width: W, height: H, fill: '#050c20' }); el('path', { d: visorPath(W, H), fill: '#016afa' });
+  const u = fitVisor(W, H); const f = new Face(svg, { reducedMotion: reduced });
+  f.place({ cx: W / 2 + FACE.offsetX * u, cy: H / 2 + FACE.offsetY * u, cell: Number(q.get('cell')) || (W > H ? H * 0.0365 : W * 0.042) }, true);
+  f.set(q.get('state') || 'idle', { ...(q.get('tool') ? { tool: q.get('tool') } : {}), ...(q.get('smile') ? { smile: true } : {}) });
+  if (q.get('level')) f.fixedLevel = Number(q.get('level')); else if (['listening', 'talking'].includes(q.get('state'))) f.demoLevel = true;
+  faces.push(f); window.__faces = faces;   // for trying a mouth track by hand: __faces[0].speak(track, performance.now() + 300)
+}
+function frame(now) {
+  for (const f of faces) { if (f.fixedLevel !== undefined) f.level(f.fixedLevel); else if (f.demoLevel) f.level(0.25 + 0.6 * Math.abs(Math.sin(now / 130) * Math.sin(now / 410))); }
+  clock.advance(now, faces.flatMap(f => f.all));
+  for (const f of faces) f.render(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

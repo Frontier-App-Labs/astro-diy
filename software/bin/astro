@@ -1,0 +1,58 @@
+#!/bin/bash
+# Opens him full screen. Starts the bridge if it is not already running, then one Chromium window
+# of its own (its own small profile, nothing shared with the everyday browser, no background chatter).
+#   astro            the real agent
+#   astro <name>     an offline preview of a bundled scenario
+APP="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+CONF="${ASTRO_FACE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/astro-diy}"
+if (( $# > 1 )); then echo "Usage: astro [bundled-scenario]" >&2; exit 2; fi
+MODE=--live; EXPECT=true; PORT="${ASTRO_FACE_PORT:-4173}"
+if (( $# == 1 )); then
+  if [[ ! "$1" =~ ^[a-z0-9_-]+$ || ! -f "$APP/scenarios/scripted/$1.jsonl" ]]; then echo "Unknown bundled scenario." >&2; exit 2; fi
+  MODE=--no-live; EXPECT=false; PORT="${ASTRO_PREVIEW_PORT:-4174}"
+  CONF="$CONF/preview"
+fi
+if [[ ! "$PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then echo "Invalid port." >&2; exit 2; fi
+export ASTRO_FACE_CONFIG_DIR="$CONF"
+umask 077
+mkdir -p "$CONF" || exit 1
+chmod 700 "$CONF" || exit 1
+health() { curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$PORT/api/health" 2>/dev/null; }
+right_mode() { printf '%s' "$1" | python3 -c 'import json,sys
+try:
+    h=json.load(sys.stdin)
+    sys.exit(0 if h.get("ok") is True and h.get("live") is (sys.argv[1]=="true") else 1)
+except (ValueError,AttributeError):
+    sys.exit(1)' "$EXPECT"; }
+status=$(health)
+if [[ -z "$status" ]]; then
+  (cd "$APP/bridge" || exit 1; nohup node bin/serve.mjs "$MODE" --port="$PORT" --linger=90 >"$CONF/bridge.log" 2>&1 </dev/null &)
+  for ((i=0;i<40;i++)); do status=$(health); [[ -n "$status" ]] && break; sleep 0.15; done
+fi
+if ! right_mode "$status"; then echo "Could not open the requested mode on port $PORT. Check the port and bridge log." >&2; exit 1; fi
+# one log, capped
+[ -f "$CONF/bridge.log" ] && [ "$(stat -c %s "$CONF/bridge.log")" -gt 1048576 ] && : > "$CONF/bridge.log"
+URL="http://127.0.0.1:$PORT/"; (( $# == 1 )) && URL="${URL}?scenario=$1"
+# Chromium remembers the size of the last window in this profile, and once the screen has been turned that
+# size is wrong: he then opened narrower than the screen, with everything round him pushed onto his face.
+# Forget it before every start, so he always opens to the whole screen.
+PREF="$CONF/window/Default/Preferences"
+[ -f "$PREF" ] && python3 -c 'import json,sys
+p=sys.argv[1]; d=json.load(open(p))
+if d.get("browser",{}).pop("app_window_placement",None) is not None: json.dump(d,open(p,"w"))' "$PREF" 2>/dev/null
+# Full screen is asked for, and the window is also made the size of the screen to begin with: on a busy machine the
+# full-screen request alone sometimes left him at Chromium's own default size, in the middle, with black beside him.
+SIZE=$(wlr-randr 2>/dev/null | python3 -c 'import sys,re,math
+t=sys.stdin.read(); m=re.search(r"(\d+)x(\d+) px[^\n]*current",t); tr=re.search(r"Transform:\s*(\S+)",t); sc=re.search(r"Scale:\s*([\d.]+)",t)
+if m:
+    w,h=int(m[1]),int(m[2]); s=float(sc[1]) if sc else 1.0
+    if tr and re.search(r"90|270",tr[1]): w,h=h,w
+    print(f"{math.ceil(w/s)},{math.ceil(h/s)}")' 2>/dev/null)
+echo $$ > "$CONF/window.pid"   # the Close block on screen ends this window by this number
+exec chromium --app="$URL" --start-fullscreen ${SIZE:+--window-position=0,0 --window-size=$SIZE} --force-device-scale-factor=1 \
+  --user-data-dir="$CONF/window" --no-first-run --noerrdialogs --disable-session-crashed-bubble \
+  --disk-cache-size=8388608 --media-cache-size=1048576 \
+  --disable-background-networking --disable-component-update --disable-sync --disable-default-apps \
+  --disable-domain-reliability --no-pings \
+  --disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication \
+  --overscroll-history-navigation=0 --disable-pinch
