@@ -49,9 +49,10 @@ class Viewer {
  * the owner would really see, he "speaks" his reply in silence (same sentences, same timing) and
  * a tap on him is answered by a stand-in for the microphone that hears the scenario's own request.
  */
-class ScenarioRun {
+export class ScenarioRun {
   constructor(name, { speed = 1, autoplay = true, voice = true, camera = false, home = false, timers = 0, watch = null, onState }) {
     this.sc = loadScenario(name); this.speed = speed; this.onState = onState; this.timers = []; this.state = initialState(); this.hearing = null; this.voiceId = 0;
+    this.turnNumber = 0; this.activeTurn = null; this.pending = [];
     this.speaker = voice ? new Speaker({ silent: true, emit: (n, d) => this.local(n, d) }) : null;
     this.local('connection', { status: 'online' });
     this.local('speech', { status: 'off', muted: false, available: Boolean(this.speaker) });
@@ -69,23 +70,70 @@ class ScenarioRun {
     if (this.speaker && input.type === 'gateway' && input.event === 'chat') {
       const st = input.payload?.state;
       if (st === 'delta') this.speaker.feed(this.state.reply.text);
-      else if (st === 'final') { const last = this.state.messages[this.state.messages.length - 1]; this.speaker.feed(last?.role === 'assistant' ? last.text : before.reply.text, { final: true }); }
+      else if (st === 'final') { const last = this.state.messages.findLast(m => m.role === 'assistant' && m.runId === input.payload?.runId); this.speaker.feed(last?.text ?? before.reply.text, { final: true }); }
       else if (st === 'aborted' || st === 'error') this.speaker.stop();
     }
   }
-  play(textOverride, from = 0, offset = 0, picture = false) {
-    this.stop(); if (!from) this.speaker?.begin();
-    const t0 = Date.now(); this.waitingAt = null;
+  play(textOverride, picture = false) {
+    const original = this.sc.steps.find(({input}) => input?.name === 'send')?.input;
+    const queued = Boolean(this.activeTurn);
+    if (queued && this.pending.length >= 32) return false;
+    const turn = { id: `preview-${++this.turnNumber}`, original: this.sc.steps.find(({input}) => input?.name === 'send-ack')?.input.runId };
+    if (!queued) this.activeTurn = turn;
+    const hello = this.sc.steps.find(({input}) => input?.name === 'hello')?.input;
+    if (!this.state.sessionKey && hello?.sessionKey) this.local('hello', { sessionKey: hello.sessionKey, agentId: hello.agentId });
+    if (original) this.local('send', { text: textOverride ?? original.text, idempotencyKey: turn.id, picture });
+    if (queued) this.pending.push(turn);
+    else this.playSteps(turn);
+    return true;
+  }
+
+  playSteps(turn, from = 0, offset = 0) {
+    this.stop();
+    this.activeTurn = turn;
+    this.waitingAt = null;
+    if (!from) {
+      if (this.turnNumber === 1) this.speaker?.begin();
+      else this.speaker?.open();
+    }
     for (let i = from; i < this.sc.steps.length; i++) {
       const { t, input, wait } = this.sc.steps[i];
-      if (wait) { this.timers.push(setTimeout(() => { this.waitingAt = { index: i + 1, t }; }, (t - offset) / this.speed)); break; }   // the rest plays once the owner has answered
-      const inp = textOverride && input.type === 'local' && input.name === 'send' ? { ...input, text: textOverride, picture } : input;
-      this.timers.push(setTimeout(() => this.step(inp, t0 + (t - offset)), (t - offset) / this.speed));
+      const delay = (t - offset) / this.speed;
+      if (wait) {
+        this.timers.push(setTimeout(() => { this.waitingAt = { index: i + 1, t }; }, delay));
+        return;
+      }
+      if (input.name === 'send') continue;
+      let event = input;
+      if (input.name === 'send-ack' || input.name === 'send-failed') event = { ...input, idempotencyKey: turn.id, runId: turn.id };
+      if (input.payload?.runId && input.payload.runId === turn.original) {
+        const payload = { ...input.payload, runId: turn.id };
+        const id = payload.message?.__openclaw?.id;
+        if (id) payload.message = { ...payload.message, __openclaw: { ...payload.message.__openclaw, id: `${turn.id}:${id}` } };
+        event = { ...input, payload };
+      }
+      this.timers.push(setTimeout(() => this.step(event, Date.now()), delay));
     }
+    this.timers.push(setTimeout(() => this.nextTurn(), (this.sc.durationMs - offset) / this.speed));
   }
+
+  nextTurn() {
+    this.activeTurn = null;
+    this.waitingAt = null;
+    const next = this.pending.shift();
+    if (next) this.playSteps(next);
+  }
+
+  abort() {
+    this.stop();
+    this.speaker?.stop();
+    if (this.activeTurn) this.step({ type: 'gateway', event: 'chat', payload: { state: 'aborted', sessionKey: this.state.sessionKey, runId: this.activeTurn.id } }, Date.now());
+    this.nextTurn();
+  }
+
   answered(id, text = null) {
     this.local('question-answered', { id, text }); this.step({ type: 'gateway', event: 'question.resolved', payload: { id, sessionKey: this.state.sessionKey } }, Date.now());
-    if (this.waitingAt) { const w = this.waitingAt; this.play(null, w.index, w.t); }
+    if (this.waitingAt) { const w = this.waitingAt; this.playSteps(this.activeTurn, w.index, w.t); }
   }
   local(name, data) { this.state = reduce(this.state, { type: 'local', name, ...data, at: Date.now() }); this.onState(this.state); }
   /** A tap on him: listens for a few seconds (or until the next tap), then "hears" the scenario's own request. */
@@ -104,7 +152,7 @@ class ScenarioRun {
   }
   voiceCancel() { const h = this.hearing; this.hearing = null; if (h) for (const t of h.timers) { clearTimeout(t); clearInterval(t); } this.local('voice', { status: 'off', detail: 'cancelled' }); }
   stop() { for (const t of this.timers) clearTimeout(t); this.timers = []; }
-  end() { this.stop(); this.voiceCancel(); this.speaker?.stop(); }
+  end() { this.stop(); this.activeTurn = null; this.pending = []; this.voiceCancel(); this.speaker?.stop(); }
 }
 
 export function startServer({ port = Number(process.env.ASTRO_FACE_PORT ?? 4173), live = false, log = console.log, linger = 0, onUnused = null } = {}) {
@@ -186,19 +234,19 @@ export function startServer({ port = Number(process.env.ASTRO_FACE_PORT ?? 4173)
       let m; try { m = JSON.parse(String(raw)); } catch { return; }
       const reply = (r) => { if (m.id !== undefined && ws.readyState === 1) ws.send(JSON.stringify({ ...r, type: 'result', id: m.id })); };   // the command's own id last: an answer may carry an id of its own (a recording, a picture)
       if (run) {
-        if (m.type === 'send') { if (String(m.text ?? '').trim()) { const pic = run.camera?.take(); run.play(String(m.text).trim(), 0, 0, Boolean(pic)); reply({ ok: true }); } else reply({ ok: false, reason: 'empty' }); }
+        if (m.type === 'send') { if (String(m.text ?? '').trim()) { const pic = run.camera?.take(); const ok = run.play(String(m.text).trim(), Boolean(pic)); reply(ok ? { ok: true } : { ok: false, reason: 'preview queue full' }); } else reply({ ok: false, reason: 'empty' }); }
         else if (m.type === 'look') reply(run.camera ? await run.camera.look() : { ok: false, reason: 'no camera' });
         else if (m.type === 'look-cancel') { run.camera?.putAway(); reply({ ok: true }); }
         else if (m.type === 'watch-close') { run.local('watch', { status: 'none' }); reply({ ok: true }); }
         else if (m.type === 'timer-dismiss') { run.local('home', { ...run.state.home, timers: run.state.home.timers.filter(t => t.id !== m.timerId) }); reply({ ok: true }); }
-        else if (m.type === 'abort') { run.stop(); run.speaker?.stop(); run.state = reduce(run.state, { type: 'gateway', event: 'chat', payload: { state: 'aborted', sessionKey: run.state.sessionKey, runId: run.state.run?.runId }, at: Date.now() }); viewer.push(run.state); reply({ ok: true }); }
+        else if (m.type === 'abort') { run.abort(); reply({ ok: true }); }
         else if (m.type === 'voice-toggle') { run.voiceToggle(); reply({ ok: true }); }
         else if (m.type === 'voice-cancel') { run.voiceCancel(); reply({ ok: true }); }
         else if (m.type === 'mute') { if (run.speaker) run.speaker.setMuted(Boolean(m.muted)); else run.local('speech', { muted: Boolean(m.muted) }); reply({ ok: true }); }
         else if (m.type === 'hush') { run.speaker?.stop(); reply({ ok: true }); }
         else if (m.type === 'wake') { run.local('wake', { on: Boolean(m.on), phrase: DEFAULT_WAKE_PHRASE, available: true, switched: true }); reply({ ok: true }); }
         else if (m.type === 'answer') { run.answered(m.questionId, m.text); reply({ ok: true }); }
-        else if (m.type === 'replay') { run.play(); reply({ ok: true }); }
+        else if (m.type === 'replay') { const ok = run.play(); reply(ok ? { ok: true } : { ok: false, reason: 'preview queue full' }); }
         else if (m.type === 'local') { run.local(m.name, m.data ?? {}); reply({ ok: true }); }   // lets a test put the page in any state
         return;
       }

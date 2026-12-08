@@ -46,21 +46,27 @@ def ask_toggle(prompt):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('service', choices=('gateway','home','stt','tts','camera','home-cameras','wake','echo'))
+    parser.add_argument('service', choices=('gateway','home','stt','tts','camera','home-cameras','wake','echo','vad','acknowledge'))
     kind=parser.parse_args().service
     config=Path(os.environ.get('ASTRO_FACE_CONFIG_DIR') or Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'astro-diy').expanduser().resolve()
     if config.is_relative_to(Path(__file__).resolve().parents[2]):
         parser.exit(2,'Choose a private configuration directory outside this checkout.\n')
-    if kind in ('camera','home-cameras','wake','echo'):
+    if kind in ('camera','home-cameras','wake','echo','vad','acknowledge'):
         prefs_path=config/'prefs.json'
         prefs=json.loads(prefs_path.read_text()) if prefs_path.is_file() else {}
-        key={'camera':'localCamera','home-cameras':'homeCameras','wake':'wake','echo':'echoCancel'}[kind]
+        key={'camera':'localCamera','home-cameras':'homeCameras','wake':'wake',
+             'echo':'echoCancel','vad':'vad','acknowledge':'acknowledge'}[kind]
         prompts={'camera':'Allow this device to detect a camera and capture on request?',
                  'home-cameras':'Allow live views and doorbell images from Home Assistant?',
-                 'wake':'Allow listening for a wake phrase while the live UI is open? Audio snippets go to your configured STT service.',
+                 'wake':'Allow listening for a wake phrase while the live UI is open?',
+                 'vad':'Use an installed local voice activity model to detect the end of a request?',
+                 'acknowledge':'Enable short spoken status notices for requests that take at least six seconds?',
                  'echo':'Enable PipeWire echo cancellation for full-duplex voice?'}
         prefs[key]=ask_toggle(prompts[kind])
         if kind=='wake' and prefs[key]:
+            mode=input('Check wake phrases locally or send candidate clips to your speech service? [local/service, default local]: ').strip().lower() or 'local'
+            if mode not in ('local','service'): raise ValueError('Choose local or service. No settings were saved.')
+            prefs['localWake']=mode=='local'
             prefs['wakePhrase']=(input('Wake phrase [Hey Astro]: ').strip() or 'Hey Astro')[:64]
         if kind=='home-cameras':
             prefs['motionPopups']=prefs[key] and ask_toggle('Show live camera views automatically on motion?')

@@ -28,10 +28,17 @@ function jobInHand(s, now) {
   return s.run && last && last.endedAt && now - last.endedAt < HOLD_MS ? last : null;
 }
 
+// The gateway can reconnect while the Pi continues capturing a request.
+function listeningDuringReconnect(s) {
+  const c = s.connection.status;
+  return s.voice.status === 'listening' && (c === 'connecting' || c === 'offline');
+}
+
 export function faceFor(s, ui, now) {
   if (!s) return ['away', {}];
   const c = s.connection.status;
   if (c === 'pairing') return ['pairing', {}];
+  if (listeningDuringReconnect(s)) return ['listening', {}];
   if (c !== 'online') return ['away', {}];
   if (s.voice.status === 'listening') return ['listening', {}];
   if (s.voice.status === 'transcribing') return ['thinking', {}];
@@ -46,7 +53,7 @@ export function faceFor(s, ui, now) {
   if (run) {
     const job = jobInHand(s, now);
     switch (run.phase) {
-      case 'sending': case 'queued': case 'preparing': return ['attentive', {}];
+      case 'sending': case 'queued': case 'preparing': case 'model-wait': return ['attentive', {}];
       case 'waking': return now - run.phaseSince > 3000 ? ['waking', {}] : ['attentive', {}];
       case 'thinking': { const st = s.plan?.steps ?? []; const writing = st.length > 0 && st.every(x => x.status === 'completed');   // every step done and he is putting it into words: head down, not gazing off
         return job ? ['working', { tool: TOOL_KIND[job.name] ?? 'other' }] : writing ? ['working', { tool: 'write' }] : ['thinking', {}]; }
@@ -88,18 +95,25 @@ export function sceneFor(s, ui, now) {
   const scene = { mode: 'rest', above: null, undone: null, below: null, work: null, strip: null, house: null, timers: s?.home?.timers ?? [], card: null, stop: false, watch: null, field: false };
   if (!s) { scene.below = { tone: 'plain', text: 'Starting up' }; scene.mode = 'talk'; return scene; }
   const c = s.connection;
+  const localLoading = s.wake.on && s.wake.loadingModel === true ? 'Loading the local wake-word model' : null;
   if (c.status === 'pairing') { scene.card = { kind: 'pairing', requestId: c.pairingRequestId, side: 'right', tall: true }; scene.mode = 'talk'; return scene; }
+  if (listeningDuringReconnect(s)) {
+    scene.below = { tone: 'plain', text: 'Listening · Gateway reconnecting' };
+    scene.strip = { text: scene.below.text, seconds: null };
+    scene.mode = ui.typing ? 'type' : ui.reading ? 'read' : 'talk';
+    return scene;
+  }
   if (c.status !== 'online') {
     const text = c.status === 'not-set-up' ? 'Not set up yet: the gateway address is missing' : c.status === 'auth-problem' ? 'The gateway would not let me in. Trying again' : c.status === 'local' ? 'Getting myself back together. One moment' : 'Can’t reach the gateway. Trying again';
-    scene.below = c.status === 'not-set-up' ? { tone: 'plain', text } : { tone: 'wait', text, seconds: Math.max(0, Math.floor((now - (c.since ?? now)) / 1000)), note: null };
+    scene.below = c.status === 'not-set-up' ? { tone: 'plain', text } : { tone: 'wait', text, seconds: Math.max(0, Math.floor((now - (c.since ?? now)) / 1000)), note: localLoading };
     scene.strip = { text: scene.below.text, seconds: scene.below.seconds ?? null };
     scene.mode = ui.typing ? 'type' : ui.reading ? 'read' : 'talk'; return scene;
   }
   const run = s.run; const sp = s.speech; const v = s.voice; const o = s.lastOutcome;
   const canSpeak = sp.available && !sp.muted; const speaking = sp.status === 'speaking';
   const users = s.messages.filter(m => m.role === 'user');
-  const queuedN = s.run ? users.filter(m => m.at > s.run.startedAt).length : 0;                       // sent while he was still answering: waiting their turn
-  const lastUser = s.run ? ([...users].reverse().find(m => m.at <= s.run.startedAt) ?? users[users.length - 1]) : users[users.length - 1];
+  const queuedN = users.filter(m => m.state === 'queued').length;
+  const lastUser = users.find(m => m.id === run?.userId) ?? users.at(-1);
   const recent = o && now - o.at < 9000;
   const job = run ? jobInHand(s, now) : null;
   const steps = s.plan?.steps ?? []; const done = steps.filter(x => x.status === 'completed').length;
@@ -116,11 +130,13 @@ export function sceneFor(s, ui, now) {
   // Waiting on you is its own state, said in words in every layout, with its own clock.
   else if (s.questions.length) scene.below = { tone: 'wait', text: 'Waiting for your answer', seconds: Math.max(0, Math.floor((now - (s.questions[0].seenAt ?? s.questions[0].askedAt ?? now)) / 1000)), note: null };   // counted from the moment the question reached this screen
   else if (s.approvals.length) scene.below = { tone: 'wait', text: 'Waiting for your say-so', seconds: Math.max(0, Math.floor((now - (s.approvals[0].seenAt ?? s.approvals[0].askedAt ?? now)) / 1000)), note: null };
+  else if (!run && localLoading) scene.below = { tone: 'plain', text: localLoading };
   else if (!run && c.back && now - c.since < 2200) scene.below = { tone: 'plain', text: 'Back' };
   else if (!run && ui.mutedAt && now - ui.mutedAt < 3000) scene.below = { tone: 'plain', text: sp.muted ? 'I’ll stay quiet. My answers will be written' : 'I’ll speak again' };
   else if (!run && s.wake.since && now - s.wake.since < 4500) scene.below = { tone: 'plain', text: s.wake.on ? `Say “${s.wake.phrase}” and I’ll listen` : 'I’ll only listen when you tap me' };
   else if (run) {
-    if (run.phase === 'waking' && now - run.phaseSince > 3000) scene.below = { tone: 'wait', text: 'Waking the model', seconds: secs, note: secs >= 10 ? 'The first answer after a rest takes about a minute' : null };
+    if (run.phase === 'waking') scene.below = { tone: 'wait', text: 'Starting the reply model', seconds: Math.max(0, Math.floor((now - run.phaseSince) / 1000)), note: null };
+    else if (run.phase === 'model-wait') scene.below = { tone: 'wait', text: run.modelWaitReason === 'slot' ? 'Waiting for the model to be available' : run.modelWaitReason === 'response' ? 'Waiting for the model to respond' : 'Waiting for the model', seconds: Math.max(0, Math.floor((now - run.phaseSince) / 1000)), note: null };
     else if (run.phase === 'thinking' && !job) {
       // His raw thoughts are the model talking to itself, tool names and all: shown only if asked for.
       if (ui.thoughts && s.thinking.active && s.thinking.text) scene.below = { tone: 'thought', text: s.thinking.text };
@@ -159,8 +175,9 @@ export function sceneFor(s, ui, now) {
   // The same in one line, for when he is small: no run is ever on screen without a line saying what he is doing.
   if (run) {
     const j = scene.work?.job;
-    const text = j ? `${j.verb} ${j.what}` : scene.below?.tone === 'wait' ? scene.below.text : run.phase === 'replying' ? (canSpeak ? 'Answering' : 'Writing his answer') : run.phase === 'asking' ? 'Waiting for your answer' : run.phase === 'waking' ? 'Waking the model' : steps.length && done === steps.length ? 'Writing it up' : 'Thinking it over';
+    const text = j ? `${j.verb} ${j.what}` : scene.below?.tone === 'wait' ? scene.below.text : run.phase === 'replying' ? (canSpeak ? 'Answering' : 'Writing his answer') : run.phase === 'asking' ? 'Waiting for your answer' : run.phase === 'waking' ? 'Starting the reply model' : steps.length && done === steps.length ? 'Writing it up' : 'Thinking it over';
     scene.strip = { text, kind: j?.kind ?? null, seconds: j ? null : scene.below?.tone === 'wait' ? scene.below.seconds : secs, plan: steps.length ? { done, total: steps.length, steps } : null };
+    if (['listening', 'transcribing'].includes(v.status) && scene.below?.tone === 'plain') scene.strip = { text: scene.below.text, seconds: null };
   } else if (scene.below?.tone === 'plain') scene.strip = { text: scene.below.text, seconds: null };
   scene.stop = Boolean(run) || speaking;
 

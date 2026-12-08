@@ -9,7 +9,7 @@
 
 import { matchesConversation } from './session-scope.mjs';
 
-export const PHASES = ['idle', 'sending', 'queued', 'preparing', 'waking', 'thinking', 'working', 'replying', 'asking'];
+export const PHASES = ['idle', 'sending', 'queued', 'preparing', 'waking', 'model-wait', 'thinking', 'working', 'replying', 'asking'];
 
 // Tools that are the agent's own housekeeping, not something worth showing as activity.
 const HOUSEKEEPING = new Set(['tool_describe', 'dispatch_action', 'progress_card', 'update_plan', 'ask_user', 'tool_search']);
@@ -23,7 +23,7 @@ export function initialState() {
     connection: { status: 'offline', detail: null, pairingRequestId: null, since: null },
     agent: { id: null, name: null, model: null, provider: null },
     sessionKey: null,
-    run: null,            // { runId, phase, startedAt, phaseSince, modelSeenAt, firstTextAt, coldStart, toolCount }
+    run: null,            // { runId, userId, phase, startedAt, phaseSince, modelSeenAt, firstTextAt, modelWaitMs, toolCount }
     thinking: { text: '', active: false },
     reply: { text: '', streaming: false, messageId: null },
     activity: [],         // newest last: { id, name, title, detail, status, startedAt, endedAt, isError }
@@ -97,10 +97,28 @@ function upsertActivity(s, id, patch) {
 }
 
 /** Is this reply already in the conversation? (the same row, or the same words among the last few) */
-function hasReply(s, id, text) {
+function hasReply(s, id, text, runId) {
   const norm = (t) => String(t).replace(/\s+/g, ' ').trim(); const want = norm(text);
   const same = (a, b) => a === b || (Math.min(a.length, b.length) >= 20 && (a.startsWith(b) || b.startsWith(a)));   // a reply cut short is stored a little longer or shorter than it was shown
-  return s.messages.slice(-8).some(x => x.role === 'assistant' && ((id && x.id === id) || same(norm(x.text), want)));
+  return s.messages.slice(-8).some(x => x.role === 'assistant' && ((id && x.id === id) || ((!runId || !x.runId || runId === x.runId) && same(norm(x.text), want))));
+}
+
+// Keep the reply to an earlier turn ahead of requests submitted while it was in progress.
+function addReply(s, message) {
+  const owner = s.messages.findIndex(m => m.role === 'user' && (m.id === s.run?.userId && s.run?.runId === message.runId || message.runId && m.runId === message.runId));
+  const index = owner < 0 ? -1 : s.messages.findIndex((m, i) => i > owner && m.role === 'user' && !m.answer);
+  const messages = s.messages.slice();
+  messages.splice(index < 0 ? messages.length : index, 0, message);
+  s.messages = messages.slice(-MAX_MESSAGES);
+}
+
+function startTurn(s, userId, runId, phase, at) {
+  s.run = { runId, userId, phase, startedAt: at, phaseSince: at, modelSeenAt: null, firstTokenAt: null, firstTextAt: null, modelWaitMs: null, toolCount: 0, unasked: !userId };
+  s.thinking = { text: '', active: false };
+  s.reply = { text: '', streaming: false, messageId: null };
+  s.activity = [];
+  s.plan = null;
+  s.lastOutcome = null;
 }
 
 function endRun(s, kind, at, detail = null) {
@@ -113,19 +131,36 @@ function endRun(s, kind, at, detail = null) {
   s.lastOutcome = { kind, at, detail, runId: run?.runId ?? null };
 }
 
+// The gateway describes request phases. It does not report whether weights are resident.
+function onRunStatus(s, d, at) {
+  if (!s.run || s.run.firstTokenAt != null || ['replying', 'asking', 'working'].includes(s.run.phase)) return;
+  if (d.phase === 'waiting_for_model') {
+    s.run = { ...s.run, modelWaitReason: ['slot', 'response'].includes(d.waitReason) ? d.waitReason : null };
+    setPhase(s, 'model-wait', at);
+  } else if (d.phase === 'starting_model' && s.run.phase !== 'model-wait' && s.run.modelSeenAt == null) {
+    s.run = { ...s.run, modelStartAt: s.run.modelStartAt ?? at };
+    setPhase(s, 'waking', at);
+  } else if (String(d.phase ?? '').startsWith('preparing') && s.run.modelStartAt == null && s.run.modelSeenAt == null && s.run.phase !== 'model-wait') {
+    setPhase(s, 'preparing', at);
+  }
+}
+
 function onAgent(s, p, at) {
   const d = p.data ?? {};
   switch (p.stream) {
     case 'run_status':
-      if (d.phase === 'starting_model') setPhase(s, 'waking', at);
-      else if (String(d.phase ?? '').startsWith('preparing')) setPhase(s, 'preparing', at);
+      onRunStatus(s, d, at);
       break;
     case 'lifecycle':
       if (d.phase === 'model' && d.model) {
         s.agent = { ...s.agent, model: d.model, provider: d.provider ?? s.agent.provider };
         if (s.run) {
-          if (!s.run.modelSeenAt) s.run = { ...s.run, modelSeenAt: at, coldStart: at - s.run.startedAt > 8000 };
-          if (s.run.phase !== 'replying' && s.run.phase !== 'asking') setPhase(s, s.run.firstTokenAt ? 'thinking' : s.run.phase === 'working' ? 'thinking' : s.run.phase, at);
+          if (s.run.modelSeenAt == null) s.run = { ...s.run, modelSeenAt: at,
+            modelWaitMs: s.run.modelStartAt == null ? null : Math.max(0, at - s.run.modelStartAt) };
+          if (!['replying', 'asking'].includes(s.run.phase) && !(s.run.phase === 'working' && s.activity.some(a => a.status === 'running'))) {
+            if (s.run.firstTokenAt != null || s.run.phase === 'working') setPhase(s, 'thinking', at);
+            else { s.run = { ...s.run, modelWaitReason: 'response' }; setPhase(s, 'model-wait', at); }
+          }
         }
       }
       break;
@@ -175,8 +210,7 @@ function onAgent(s, p, at) {
 function onChat(s, p, at) {
   switch (p.state) {
     case 'status':
-      if (p.phase === 'starting_model') setPhase(s, 'waking', at);
-      else if (String(p.phase ?? '').startsWith('preparing')) setPhase(s, 'preparing', at);
+      onRunStatus(s, p, at);
       break;
     case 'delta': {
       const full = textOf(p.message); const was = s.reply.raw ?? s.reply.text;
@@ -190,19 +224,19 @@ function onChat(s, p, at) {
     }
     case 'final': {
       const text = stripReasoning(textOf(p.message) || s.reply.raw || s.reply.text).trim();
-      if (text && !hasReply(s, p.message?.__openclaw?.id, text)) s.messages = [...s.messages, { id: p.message?.__openclaw?.id ?? `a:${p.runId}`, role: 'assistant', text, at, runId: p.runId ?? null, state: 'ok' }].slice(-MAX_MESSAGES);
+      if (text && !hasReply(s, p.message?.__openclaw?.id, text, p.runId)) addReply(s, { id: p.message?.__openclaw?.id ?? `a:${p.runId}`, role: 'assistant', text, at, runId: p.runId ?? null, state: 'ok' });
       s.reply = { text: '', streaming: false, messageId: null };
       endRun(s, 'ok', at);
       break;
     }
     case 'aborted': {
-      if (s.reply.text) s.messages = [...s.messages, { id: `a:${p.runId}`, role: 'assistant', text: s.reply.text, at, runId: p.runId ?? null, state: 'aborted' }].slice(-MAX_MESSAGES);
+      if (s.reply.text) addReply(s, { id: `a:${p.runId}`, role: 'assistant', text: s.reply.text, at, runId: p.runId ?? null, state: 'aborted' });
       s.reply = { text: '', streaming: false, messageId: null };
       endRun(s, 'aborted', at);
       break;
     }
     case 'error': {
-      if (s.reply.text) s.messages = [...s.messages, { id: `a:${p.runId}`, role: 'assistant', text: s.reply.text, at, runId: p.runId ?? null, state: 'error' }].slice(-MAX_MESSAGES);
+      if (s.reply.text) addReply(s, { id: `a:${p.runId}`, role: 'assistant', text: s.reply.text, at, runId: p.runId ?? null, state: 'error' });
       s.reply = { text: '', streaming: false, messageId: null };
       endRun(s, 'error', at, p.errorMessage ?? p.error?.message ?? null);
       break;
@@ -214,11 +248,21 @@ function onChat(s, p, at) {
 
 function onGateway(s, event, p, at) {
   if (!matchesConversation(p, s.sessionKey, s.run?.runId, event)) return;
+  if (p.runId && ['chat', 'agent'].includes(event)) {
+    if (s.doneRuns?.includes(p.runId)) return;
+    const turn = s.messages.find(m => m.role === 'user' && (m.runId === p.runId || m.id === `u:${p.runId}`));
+    if (!s.run && turn && turn.state === 'queued') {
+      s.messages = s.messages.map(m => m === turn ? { ...m, state: 'ok' } : m);
+      startTurn(s, turn.id, p.runId, 'queued', at);
+    }
+    if (turn && s.run?.userId === turn.id && !s.run.runId) s.run = { ...s.run, runId: p.runId };
+    if (turn && s.run && s.run.userId !== turn.id && s.run.runId !== p.runId) return;
+  }
   switch (event) {
     case 'chat':
       // A reply nobody asked for just now (the agent following up, a reminder it set, a helper's result)
       // is a reply all the same: it becomes the run on screen and is shown like any other.
-      if (!s.run && p.runId && (p.state === 'delta' || p.state === 'status')) s.run = { runId: p.runId, phase: 'queued', startedAt: at, phaseSince: at, modelSeenAt: null, firstTokenAt: null, firstTextAt: null, coldStart: false, toolCount: 0, unasked: true };
+      if (!s.run && p.runId && (p.state === 'delta' || p.state === 'status')) s.run = { runId: p.runId, phase: 'queued', startedAt: at, phaseSince: at, modelSeenAt: null, firstTokenAt: null, firstTextAt: null, modelWaitMs: null, toolCount: 0, unasked: true };
       if (!s.run || !p.runId || !s.run.runId || p.runId === s.run.runId) onChat(s, p, at);
       break;
     case 'session.message': {
@@ -229,8 +273,8 @@ function onGateway(s, event, p, at) {
       const rid = p.runId ?? p.clientRunId ?? null;
       if (s.run && (!rid || !s.run.runId || rid === s.run.runId)) break;       // the reply being written on screen: its own events bring it
       if (rid && (s.doneRuns ?? []).includes(rid)) break;                      // a run that was shown here and has ended (finished, or stopped part way)
-      if (hasReply(s, m.__openclaw?.id, text)) break;
-      s.messages = [...s.messages, { id: m.__openclaw?.id ?? `r:${at}`, role: 'assistant', text, at, runId: rid, state: 'ok' }].slice(-MAX_MESSAGES);
+      if (hasReply(s, m.__openclaw?.id, text, rid)) break;
+      addReply(s, { id: m.__openclaw?.id ?? `r:${at}`, role: 'assistant', text, at, runId: rid, state: 'ok' });
       if (!s.run) s.lastOutcome = { kind: 'ok', at, detail: null, runId: rid };
       break;
     }
@@ -287,24 +331,30 @@ function onLocal(s, input) {
     case 'history':
       s.messages = (input.messages ?? []).slice(-MAX_MESSAGES);
       break;
-    case 'send': // the owner sent something from the screen
+    case 'send': {
       if (s.voice.status === 'heard') s.voice = { status: 'off', level: 0, speaking: false, id: null, text: null, detail: null, since: at };
-      s.messages = [...s.messages, { id: `u:${input.idempotencyKey}`, role: 'user', text: input.text, at, runId: null, state: 'ok', picture: Boolean(input.picture) }].slice(-MAX_MESSAGES);
+      const userId = `u:${input.idempotencyKey}`;
+      s.messages = [...s.messages, { id: userId, role: 'user', text: input.text, at, runId: input.idempotencyKey, state: s.run ? 'queued' : 'ok', picture: Boolean(input.picture) }].slice(-MAX_MESSAGES);
       if (input.picture) s.look = { status: 'none', id: null, title: null, width: 0, height: 0, detail: null, since: at };
-      if (s.run && s.run.phase !== 'sending') break;   // he is still on the last one: this waits its turn, and its run is taken up when it starts
-      s.run = { runId: null, phase: 'sending', startedAt: at, phaseSince: at, modelSeenAt: null, firstTokenAt: null, firstTextAt: null, coldStart: false, toolCount: 0 };
-      s.thinking = { text: '', active: false };
-      s.reply = { text: '', streaming: false, messageId: null };
-      s.activity = [];
-      s.plan = null;
-      s.lastOutcome = null;
+      if (!s.run) startTurn(s, userId, null, 'sending', at);
       break;
-    case 'send-ack':
-      if (s.run && (!s.run.runId || s.run.phase === 'sending')) { s.run = { ...s.run, runId: input.runId ?? null }; setPhase(s, 'queued', at); }   // (the answer to a request that waits its turn changes nothing now)
+    }
+    case 'send-ack': {
+      const userId = input.idempotencyKey ? `u:${input.idempotencyKey}` : s.run?.userId;
+      if (!userId) break;
+      s.messages = s.messages.map(m => m.id === userId ? { ...m, runId: input.runId ?? m.runId } : m);
+      if (s.run?.userId === userId) {
+        s.run = { ...s.run, runId: input.runId ?? s.run.runId };
+        if (s.run.phase === 'sending') setPhase(s, 'queued', at);
+      }
       break;
-    case 'send-failed':
-      endRun(s, 'error', at, input.detail ?? 'could not send');
+    }
+    case 'send-failed': {
+      const userId = input.idempotencyKey ? `u:${input.idempotencyKey}` : s.run?.userId;
+      s.messages = s.messages.map(m => m.id === userId ? { ...m, state: 'error' } : m);
+      if (s.run?.userId === userId) endRun(s, 'error', at, input.detail ?? 'could not send');
       break;
+    }
     case 'progress-card':
       if (input.card) s.plan = { revision: input.card.revision ?? null, note: input.card.markdown ?? null, steps: Array.isArray(input.card.steps) ? input.card.steps.map(x => ({ step: String(x.step ?? ''), status: x.status ?? 'pending' })) : (s.plan?.steps ?? []), updatedAt: input.card.updatedAt ?? at };
       break;
@@ -349,6 +399,8 @@ function onLocal(s, input) {
       break;
     case 'wake':
       s.wake = { on: Boolean(input.on), phrase: input.phrase ?? s.wake.phrase, available: Boolean(input.available), since: input.switched ? at : s.wake.since };
+      if (input.loadingModel === true) s.wake.loadingModel = true;
+      if (input.detector != null) s.wake.detector = ['local', 'remote'].includes(input.detector) ? input.detector : 'unavailable';
       break;
     case 'device':
       s.device = { ...s.device, ...Object.fromEntries(Object.entries(input).filter(([k]) => ['osk', 'keyboard', 'camera', 'mic'].includes(k))) };

@@ -11,10 +11,13 @@ import { initialState, reduce, stripReasoning } from './reducer.mjs';
 import { matchesConversation, sessionQuestions } from './session-scope.mjs';
 import { CONFIG_DIR, readPrefs } from './store.mjs';
 import { Speaker } from './speech.mjs';
-import { Voice } from './voice.mjs';
+import { Voice, DEFAULT_WAKE_PHRASE } from './voice.mjs';
+import { LocalHearing, LocalVad } from './hear.mjs';
+import { debugLog } from './debug.mjs';
 
 const SESSION_FILE = path.join(CONFIG_DIR, 'session.json');
 const RETRY_PAIRING_MS = 8000;
+const SPOKEN_ACK_MS = 6000;
 
 function textOf(message) {
   if (!message) return '';
@@ -33,9 +36,19 @@ export class Live {
     this.stopped = false;
     this.retryTimer = null;
     this.sentVoiceIds = new Set();
+    this.requests = new Map();
     this.echo = new Echo({ log, onChange: () => this.voice?.reopen() }); if (readPrefs().echoCancel === true) this.echo.start(); else log('echo: switched off in prefs.json (echoCancel: false); he cannot be talked over');
-    this.voice = new Voice({ emit: (name, data) => this.local(name, data), log, echo: this.echo });
+    // His name heard on the Pi itself; "localWake": false in prefs.json leaves it to the speech service as before.
+    const prefs0 = readPrefs();
+    this.hearing = prefs0.localWake === true ? new LocalHearing({ log, onReadyChange: () => this.voice?.reportDetector(), phrase: String(prefs0.wakePhrase || DEFAULT_WAKE_PHRASE) }) : null;
+    this.hearing?.start();
+    // The Pi's talk detector, for telling sooner when you have finished; "vad": false in prefs.json goes by loudness alone.
+    this.vad = prefs0.vad === true && LocalVad.installed ? new LocalVad({ log }) : null;
+    this.vad?.start();
+    this.voice = new Voice({ emit: (name, data) => this.local(name, data), log, echo: this.echo, local: this.hearing, vad: this.vad });
     this.speaker = new Speaker({ emit: (name, data) => this.local(name, data), log, echo: this.echo });
+    if (prefs0.acknowledge === true) { const t = setTimeout(() => this.speaker.prepareAck(String(readPrefs().ackPhrase || 'On it.')), 4000); t.unref?.(); }
+    this.voice.overlapPlayer = () => readPrefs().bargeIn !== false ? this.speaker.playing : null;
     this.voice.onOverlap = () => readPrefs().bargeIn !== false && this.speaker.pause();   // talked over: he holds his sentence
     this.voice.onOverlapEnd = () => { this.speaker.resume(); };                          // not for him: he carries on
     this.camera = new Camera({ emit: (name, data) => this.local(name, data), log });
@@ -60,8 +73,26 @@ export class Live {
 
   local(name, data = {}) {
     this.apply({ type: 'local', name, ...data });
+    if (this.pendingAck && ((name === 'speech' && (data.muted || (data.status === 'speaking' && data.text))) ||
+        (name === 'voice' && data.status === 'listening') || (name === 'connection' && data.status !== 'online'))) this.cancelAck();
+    if (name === 'connection') debugLog(this.log, `connection: ${data.status}`);
+    if (name === 'voice' && data.status && data.status !== this.lastVoiceStatus) { this.lastVoiceStatus = data.status; debugLog(this.log, `voice: ${data.status}${data.viaWake ? ' (woken by his name)' : ''}`); }
     if (name === 'speech' && data.status) this.voice.hold(data.status === 'speaking', { paused: data.status === 'paused' });   // he must not wake himself
-    if (name === 'voice' && data.status === 'listening' && data.viaWake && ['speaking', 'paused'].includes(this.state.speech.status)) this.speaker.stop();   // his name, said over him: he stops and listens
+    if (name === 'voice' && data.status === 'listening' && data.viaWake && data.id !== this.chimedFor) {
+      this.chimedFor = data.id;   // subsequent 50 ms level reports and synchronous speech events are the same wake
+      const playing = Boolean(this.speaker.playing || this.speaker.queue?.length || ['speaking', 'paused'].includes(this.state.speech.status));
+      const run = this.state.run;
+      for (const key of [this.speakRunId, run?.runId, run?.userId]) this.rememberHushed(key);
+      if (run || this.speakRunId || playing) { this.cancelAck(); this.speaker.stop(); }
+      if (!playing && readPrefs().wakeChime === true) this.speaker.wakeChime();
+    }
+  }
+
+  // Only the interrupted reply stays quiet; the transcript and future replies proceed normally.
+  rememberHushed(key) {
+    if (!key) return;
+    const ids = this.hushedReplies ??= new Set(); ids.add(key);
+    if (ids.size > 128) ids.delete(ids.values().next().value);
   }
 
   start() {
@@ -141,7 +172,7 @@ export class Live {
       fs.writeFileSync(SESSION_FILE, JSON.stringify({ key, createdAt: new Date().toISOString() }), { mode: 0o600 });
     }
     if (typeof key !== 'string' || !key) throw new Error('Gateway did not select a conversation.');
-    if (this.state.sessionKey && this.state.sessionKey !== key) { this.speaker.stop(); this.speakRunId = null; this.req = null; this.waited = null; }
+    if (this.state.sessionKey && this.state.sessionKey !== key) { this.speaker.stop(); this.speakRunId = null; this.cancelAck(); this.requests?.clear(); this.hushedReplies?.clear(); this.waited = null; }
     this.local('hello', { sessionKey: key, agentId });
     await this.request('sessions.subscribe', {});
     await this.request('sessions.messages.subscribe', { key, includeApprovals: true });
@@ -165,21 +196,26 @@ export class Live {
     this.apply({ type: 'gateway', event: evt.event, payload: p });
     // One line per request, numbers only: how it was asked, how long to his first word, how long in all, how it ended.
     if (evt.event === 'chat' && p.runId) {
-      if (p.state === 'delta' && this.req && !this.req.firstAt) this.req.firstAt = Date.now();
+      const turn = before.messages.find(m => m.role === 'user' && (m.runId === p.runId || m.id === `u:${p.runId}`));
+      const req = this.requests.get(turn?.id);
+      if (p.state === 'delta' && req && !req.firstAt) req.firstAt = Date.now();
       if (['final', 'aborted', 'error'].includes(p.state) && before.run?.runId === p.runId) {
-        const r = this.req ?? { at: before.run.startedAt ?? Date.now(), via: 'unasked', firstAt: 0 }; const sec = (ms) => (ms / 1000).toFixed(1);
+        const r = req ?? { at: before.run.startedAt ?? Date.now(), via: 'unasked', firstAt: 0 }; const sec = (ms) => (ms / 1000).toFixed(1);
         this.log(`request (${r.via}${r.still ? ', with a camera still' : ''}): ${r.firstAt ? `first word after ${sec(r.firstAt - r.at)} s, ` : ''}${p.state} after ${sec(Date.now() - r.at)} s, ${before.activity.length} jobs, ${String(before.reply.text ?? '').length} characters, said ${this.waited?.n ?? 0} time(s) he was still on it`);
-        this.req = null;
+        this.requests.delete(turn?.id);
       }
     }
+    if (p.runId && this.state.run?.runId === p.runId && this.hushedReplies?.has(this.state.run.userId)) this.rememberHushed(p.runId);
+    const hushed = this.hushedReplies?.has(p.runId);
+    if (hushed && evt.event === 'chat' && this.speakRunId === p.runId && ['final', 'aborted', 'error'].includes(p.state)) this.speakRunId = null;
     // A reply the agent starts by itself is spoken like any other.
-    if (evt.event === 'chat' && p.runId && !this.speakRunId && this.state.run?.runId === p.runId && (p.state === 'delta' || p.state === 'status')) { this.speaker.open(); this.speakRunId = p.runId; }
+    if (evt.event === 'chat' && !hushed && p.runId && !this.speakRunId && this.state.run?.runId === p.runId && (p.state === 'delta' || p.state === 'status')) { this.speaker.open(); this.speakRunId = p.runId; }
     // A reply that arrived whole from somewhere other than the run on screen: said after whatever he is saying now.
-    if (evt.event === 'session.message' && this.state.messages !== before.messages) { const last = this.state.messages.at(-1); if (last?.role === 'assistant' && last.id !== before.messages.at(-1)?.id) this.speaker.sayAll(last.text); }
-    if (evt.event === 'chat' && this.speakRunId && evt.payload?.runId === this.speakRunId) {
+    if (evt.event === 'session.message' && this.state.messages !== before.messages) { const added = this.state.messages.findLast(m => m.role === 'assistant' && !before.messages.includes(m)); if (added && !this.hushedReplies?.has(added.runId)) this.speaker.sayAll(added.text); }
+    if (evt.event === 'chat' && !hushed && this.speakRunId && evt.payload?.runId === this.speakRunId) {
       const st = evt.payload.state;
       if (st === 'delta') { const t = this.state.reply.text, b = before.reply.text; if (b && !t.startsWith(b.slice(0, 40))) { this.speaker.stop(); this.speaker.open(); this.log('speech: what he had begun turned out to be reasoning; started again from the answer'); } this.speaker.feed(t); }
-      else if (st === 'final') { const last = this.state.messages[this.state.messages.length - 1]; this.speaker.feed(last?.role === 'assistant' ? last.text : before.reply.text, { final: true }); this.speakRunId = null; }
+      else if (st === 'final') { const last = this.state.messages.findLast(m => m.role === 'assistant' && m.runId === p.runId); this.speaker.feed(last?.text ?? before.reply.text, { final: true }); this.speakRunId = null; }
       else if (st === 'aborted' || st === 'error') { this.speaker.stop(); this.speakRunId = null; }
     }
     if (evt.event === 'progressCard.changed' && evt.payload?.sessionKey === this.state.sessionKey) {
@@ -196,6 +232,7 @@ export class Live {
   patience() {
     const s = this.state; const run = s.run; const now = Date.now();
     if (!run) { this.waited = null; return; }
+    if (this.hushedReplies?.has(run.runId) || this.hushedReplies?.has(run.userId)) return;
     if (!this.waited || this.waited.key !== (run.runId ?? run.startedAt)) this.waited = { key: run.runId ?? run.startedAt, lastAt: now, n: 0 };
     const w = this.waited;
     if (s.speech.status === 'speaking' || s.speech.status === 'paused') { w.lastAt = now; return; }
@@ -203,7 +240,8 @@ export class Live {
     if (w.n >= 3 || now - w.lastAt < (w.n === 0 ? 30000 : 75000)) return;
     if (this.speaker.muted || !this.speaker.available || readPrefs().patience === false) return;
     w.lastAt = now; w.n++;
-    this.speaker.say(run.phase === 'waking' ? 'The model is waking up. One moment.' : w.n === 1 ? 'Still working on it.' : w.n === 2 ? 'Still on it.' : 'This one is taking a while. Still going.');
+    this.speaker.say(run.phase === 'waking' ? 'Still waiting for the reply model to start.' :
+      run.phase === 'model-wait' ? (run.modelWaitReason === 'slot' ? 'Still waiting for the model to be available.' : 'Still waiting for the model to respond.') : w.n === 1 ? 'Still working on it.' : w.n === 2 ? 'Still on it.' : 'This one is taking a while. Still going.');
   }
 
   // ---- what the owner can do from the screen ----
@@ -239,20 +277,52 @@ export class Live {
     if (this.state.sessionKey !== key) return { ok: false, reason: 'Conversation changed.' };
     const picture = still ? { jpeg: still } : this.camera.take();
     const wire = still ? `${message}\n\n(Attached: a still from the ${asked.title} camera, from its most recent recording, not a live view.)` : message;
-    this.req = { at: Date.now(), via: voiceId !== undefined && voiceId !== null ? 'spoken' : 'typed', firstAt: 0, still: Boolean(still) };
+    const userId = `u:${idempotencyKey}`;
+    const req = { at: Date.now(), via: voiceId !== undefined && voiceId !== null ? 'spoken' : 'typed', firstAt: 0, still: Boolean(still) };
+    this.requests.set(userId, req);
+    if (this.requests.size > 200) this.requests.delete(this.requests.keys().next().value);
     this.local('send', { text: message, idempotencyKey, picture: Boolean(picture) });
+    // Start the clock at submission, but do not claim the request until the gateway accepts it.
+    const waiting = !busy && this.state.run?.userId === userId && req.via === 'spoken' && readPrefs().acknowledge === true
+      ? { userId, generation: this.speaker.generation, due: performance.now() + SPOKEN_ACK_MS } : null;
+    if (waiting) { this.cancelAck(); this.pendingAck = waiting; }
     try {
       const attachments = picture ? [{ type: 'image', mimeType: 'image/jpeg', fileName: 'what-he-sees.jpg', origin: 'file', content: picture.jpeg.toString('base64'), sizeBytes: picture.jpeg.length, ...(picture.width ? { width: picture.width, height: picture.height } : {}) }] : undefined;
       const ack = await this.request('chat.send', { sessionKey: key, message: wire, idempotencyKey, deliver: false, ...(attachments ? { attachments } : {}) });
       if (this.state.sessionKey !== key) return { ok: false, reason: 'Conversation changed.' };
-      if (!busy) this.speakRunId = ack.runId ?? null;   // a request that waits its turn is spoken when its run starts (it is taken up like one he starts himself)
-      this.local('send-ack', { runId: ack.runId });
+      if (this.hushedReplies?.has(userId)) this.rememberHushed(ack.runId);
+      if (this.state.run?.userId === `u:${idempotencyKey}`) this.speakRunId = ack.runId ?? null;   // a request that waits its turn is spoken when its run starts (it is taken up like one he starts himself)
+      this.local('send-ack', { runId: ack.runId, idempotencyKey });
+      this.scheduleAck(userId);
       return { ok: true };
     } catch (e) {
       if (this.state.sessionKey !== key) return { ok: false, reason: 'Conversation changed.' };
-      this.local('send-failed', { detail: describeConnectError(e).message }); this.log(`request (${this.req?.via ?? 'typed'}): could not be sent`); this.req = null;
+      this.local('send-failed', { idempotencyKey, detail: describeConnectError(e).message }); this.log(`request (${req.via}): could not be sent`); this.requests.delete(userId);
+      if (this.pendingAck?.userId === userId) this.cancelAck();
       return { ok: false, reason: 'failed' };
     }
+  }
+
+  cancelAck() { clearTimeout(this.ackTimer); this.ackTimer = null; this.pendingAck = null; }
+
+  scheduleAck(userId) {
+    const ack = this.pendingAck;
+    if (!ack || ack.userId !== userId) return;   // a queued or obsolete send was acknowledged
+    this.ackTimer = setTimeout(() => {
+      if (this.pendingAck !== ack) return;
+      this.cancelAck();   // one opportunity per spoken turn; never queue it behind a real answer
+      const s = this.state, r = s.run;
+      if (this.stopped || s.connection.status !== 'online' || r?.userId !== userId ||
+          this.speaker.generation !== ack.generation || this.hushedReplies?.has(userId) ||
+          s.voice.status !== 'off' || s.speech.status !== 'off' || s.speech.muted || this.speaker.muted ||
+          s.questions.length || s.approvals.length || s.reply.text.trim() || r.firstTextAt != null ||
+          s.activity.length || s.plan?.steps?.length || !['queued', 'thinking', 'sending', 'waking', 'model-wait'].includes(r.phase) ||
+          readPrefs().acknowledge !== true) return;
+      if (r.phase === 'waking') this.speaker.acknowledge('model-start');
+      else if (r.phase === 'model-wait') this.speaker.acknowledge('model-wait');
+      else this.speaker.acknowledge();
+    }, Math.max(0, Math.ceil(ack.due - performance.now())));
+    this.ackTimer.unref?.();
   }
 
   // ---- a house camera on screen (live view; nothing is recorded or kept) ----
@@ -321,7 +391,7 @@ export class Live {
   }
 
   async abort() {
-    this.speaker.stop();
+    this.cancelAck(); this.speaker.stop();
     if (!this.state.run) return { ok: false, reason: 'nothing running' };
     try { await this.request('chat.abort', { sessionKey: this.state.sessionKey, ...(this.state.run.runId ? { runId: this.state.run.runId } : {}) }); return { ok: true }; }
     catch (e) { return { ok: false, reason: describeConnectError(e).message }; }
@@ -338,7 +408,7 @@ export class Live {
     this.stopped = true;
     clearTimeout(this.retryTimer);
     this.voice.cancel(); this.voice.setPresent(false);
-    this.speaker.stop(); this.camera.stop(); this.home.stop(); this.echo.stop();
+    this.speaker.stop(); this.camera.stop(); this.home.stop(); this.echo.stop(); this.hearing?.stop(); this.vad?.stop(); this.cancelAck();
     for (const w of this.watchers) w();
     this.watchers = [];
     try { await this.gw?.client.stopAndWait({ timeoutMs: 1500 }); } catch {}

@@ -17,6 +17,6 @@
     "demo": "node bridge/bin/serve.mjs --no-live",
     "pair": "node bridge/bin/pair.mjs",
     "replay": "node bridge/bin/replay.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs tests/portable/*.test.mjs"
   }
 }

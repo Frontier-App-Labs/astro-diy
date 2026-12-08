@@ -189,7 +189,7 @@ function frame(nowPerf) {
   const now = store.now();
   // Lost touch with his own program on the Pi (it restarts in a moment): keep what was on screen and say so, with a clock.
   if (!store.linked && store.state && !lostAt) lostAt = now; if (store.linked) lostAt = 0;
-  const s = store.linked ? store.state : store.state ? { ...store.state, connection: { ...store.state.connection, status: 'local', since: lostAt } } : null;
+  const s = store.displayState(lostAt);
   const W = innerWidth, H = innerHeight; const land = W > H;
   document.documentElement.classList.toggle('tall', !land);
   const busy = Boolean(s?.run) || (s && s.voice.status !== 'off') || s?.speech.status === 'speaking' || Boolean(s?.questions.length) || Boolean(s?.home?.timers?.some(t => t.state === 'done'));   // a timer that has run out keeps him awake until it is seen
@@ -198,7 +198,16 @@ function frame(nowPerf) {
   if (s) { if (s.speech.status === 'speaking' || s.speech.status === 'paused') speakingNow = true; else if (speakingNow) { speakingNow = false; spokeEndedAt = now; } }
   const view = { spokeEndedAt, mutedAt: local.mutedAt, thoughts: q.get('thoughts') === '1', typing: local.composer, ownKeys: osk, longDraft: chat.tall, reading: local.reading, dismissedRead: now - local.dismissedRead < 60000 && local.dismissedRead > 0, touchedAt: local.tappedAt, asleep: !busy && !local.composer && !local.reading && Date.now() - local.awakeAt > SLEEP_MS };
   wasAsleep = view.asleep;
-  const scene = sceneFor(s, view, now);
+  const scene = sceneFor(lostAt ? store.state : s, view, lostAt || now);
+  if (lostAt) {
+    // Keep the last question, draft and task layout while the bridge reconnects.
+    const notice = { tone: 'wait', text: 'Reconnecting to Astro', seconds: Math.floor((now - lostAt) / 1000) };
+    if (scene.mode === 'watch' || scene.mode === 'rest') scene.mode = 'talk';
+    scene.watch = scene.house = scene.card = null;
+    scene.stop = false;
+    if (scene.mode === 'talk') scene.below = notice;
+    else scene.strip = notice;
+  }
   const w0 = scene.work; const planOpen = scene.mode === 'talk' && Boolean(w0) && ((Boolean(w0.plan) && w0.plan.done < w0.plan.total) || Boolean(w0.job || w0.just || w0.before?.length));   // a plan with steps to do, or jobs to list, takes room; a finished plan alone folds to its count
   if (planOpen) roomUntil = nowPerf + 340; scene.room = planOpen || nowPerf < roomUntil;                                   // held a moment after it goes: the plan fades at its own width, then he grows
   const [fs, fo] = faceFor(s, view, now);
@@ -228,7 +237,7 @@ function frame(nowPerf) {
   face.set(fs, fo, nowPerf); face.place(L.face, resized);                          // on a new screen size he is inside his visor in the same frame
   if (s?.voice.status === 'listening') face.level(s.voice.level); else if (s?.speech.status === 'speaking' && !s.speech.mouth) face.level(s.speech.level);   // loudness alone, from a bridge that sends no mouth track
   // What his mouth does for a sentence arrives once, with the moment its sound starts; from there he keeps time himself.
-  const sp = s?.speech; const utter = sp?.status === 'speaking' && sp.mouth && sp.startedAt ? sp.startedAt : null;
+  const sp = s?.speech; const utter = sp?.status === 'speaking' && sp.mouth && sp.startedAt ? `${sp.startedAt}/${sp.measuredMouth ? 1 : 0}` : null;
   if (utter !== spoken) { spoken = utter; face.speak(utter ? sp.mouth : null, utter ? nowPerf + (sp.startedAt - store.now()) : 0); }
   // His mouth moves with real sound. Only when he has no voice (muted, or the speech service is away) does it move with the words as they arrive.
   if (s?.reply.streaming && s.reply.text.length !== replyLen) { replyLen = s.reply.text.length; if (!(s.speech.available && !s.speech.muted)) face.pulse(); }
@@ -268,7 +277,7 @@ function frame(nowPerf) {
   // Portrait: the record of what he has done sits in the room under the conversation when there is no plan there.
   const pastHome = L.land ? feed : trail; if (feedView.past.parentNode !== pastHome) pastHome.append(feedView.past);
   const trailOn = !L.land && Boolean(work) && !work.plan && !cardOn && Boolean(L.left) && work.before.length > 0;
-  const lineOn = status(talk && !saying ? scene.below : null, now, Boolean(scene.work?.job));   // in landscape the card says it; in portrait the line under him says it too, the card being far above   // a job starting takes the place of the waiting line in the same frame
+  const lineOn = status(talk && !saying ? scene.below : null, now, Boolean(scene.work?.job) && !lostAt);   // in landscape the card says it; in portrait the line under him says it too, the card being far above   // a job starting takes the place of the waiting line in the same frame
   show(said, talk && saying); show(caption, talk && !saying && lineOn);
   if (trailOn) box(trail, L.left); show(trail, trailOn);
   const planOn = Boolean(work?.plan) && Boolean(L.left) && !(cardOn && (!L.land || scene.card.side === 'left'));
@@ -290,10 +299,10 @@ function frame(nowPerf) {
   if (L.keys) box(keysEl, L.keys); show(keysEl, keyboard(osk && scene.mode === 'type' && Boolean(L.keys))); chat.ownKeys(osk);
   if (L.card) { card.style.maxHeight = L.card.max ? `${Math.round(L.card.max)}px` : ''; card.style.left = `${Math.round(L.card.x)}px`; card.style.width = `${Math.round(L.card.w)}px`; card.style.top = L.card.y === undefined ? '' : `${Math.round(L.card.y)}px`; card.style.bottom = L.card.bottom === undefined ? '' : `${Math.round(L.card.bottom + grow)}px`; }
   show(card, cardOn);
-  if (L.tools) box(tools, L.tools); show(tools, Boolean(L.tools)); tools.classList.toggle('faint', view.asleep);
-  if (L.senses) box(senses, L.senses); show(senses, Boolean(L.senses)); senses.classList.toggle('faint', view.asleep);
+  if (L.tools) box(tools, L.tools); show(tools, Boolean(L.tools)); tools.toggleAttribute('inert', !L.tools); tools.classList.toggle('faint', view.asleep);
+  if (L.senses) box(senses, L.senses); show(senses, Boolean(L.senses)); senses.toggleAttribute('inert', !L.senses); senses.classList.toggle('faint', view.asleep);
   box(leave, L.leave); leave.classList.toggle('faint', view.asleep);
-  box(stop, L.stop); stop.classList.toggle('off', !scene.stop);
+  box(stop, L.stop); stop.classList.toggle('off', !scene.stop); stop.toggleAttribute('inert', !scene.stop);
   chat.update(s, scene, now);
   if (readOn && cardOn && L.card.bottom !== undefined) reading.style.height = `${Math.max(60, L.reading.h - grow - card.offsetHeight - 14)}px`;
   readBtn.setAttribute('aria-pressed', String(scene.mode === 'read')); keys.setAttribute('aria-pressed', String(local.composer)); keys.classList.toggle('live', !local.composer && chat.draft);   // a small light: something written is waiting in the field
