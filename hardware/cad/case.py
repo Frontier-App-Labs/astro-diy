@@ -58,6 +58,8 @@ POD = {"y0": -34.8, "y1": 30.3, "rf": 6.0, "x_in": 49.5, "wall": 2.0}
 FRAME = {"y0": -30.4, "y1": 26.8, "d0": 13.0, "d1": 43.0, "r": 3.0, "ch": 1.0, "cw": 1.1}
 BAY_TOP = 43.0
 
+BAY_COVER = {"t": 2.6, "gap": 0.25, "finger": 1.4, "slit": 0.7, "hook": 0.6, "hook_len": 2.0,
+             "span_d": (16.5, 39.5), "split_d": 28.0, "notch": (10.0, 1.2, 1.6)}
 FLAP_GAP = 0.4
 SPK = dict(hwmod.SPEAKER, x_face=-(X_EAR - 2.0 - 1.0), y=-2.0, d0=SEAT + 2.4)
 PAD_T = 2.2
@@ -91,7 +93,6 @@ BACK_GAP = {"x": 58.0, "z1": 8.5}
 BACK_GRILLE = {"x0": -46.0, "x1": 46.0, "z0": 15.5, "z1": 32.0, "r": 3.0, "pitch": 4.0, "slot": 2.4}
 BAND = {"z": 12.0, "in": 1.5}
 POD_EDGE = 1.5
-RIBS_X = [-50.0]
 
 HEEL_TABS = {"foot_r": 4.4, "r": 5.0, "gap": 1.1, "floor": 1.6, "arm_d0": 48.7, "d1": 52.0}
 
@@ -526,6 +527,69 @@ def ear_slots():
     return union([prism_yd(y - 1.2, y + 1.2, d_lo, d_hi, 1.2, 1.2, -X_EAR - 1.0, SPK["x_face"] + 0.01) for y in ys])
 
 # Display seat, shell walls, speaker cradle and port bay.
+def bay_cover():
+    """Removable port grille with four sprung hooks and a rear release notch. Print outer face up."""
+    F, c = FRAME, BAY_COVER
+    xo, xb = X_EAR, X_EAR - c["t"]
+    k = math.tan(math.radians(44.0))
+    x_seat = X_EAR - F["ch"]                      # the chamfer's inner edge, where the cover rests
+    x_low = x_seat - c["gap"] / k                 # where the seat meets the plate's sides
+    g = c["gap"]
+
+    def rr(off, x0, x1):
+        return prism_yd(F["y0"] - off, F["y1"] + off, F["d0"] - off, F["d1"] + off, F["r"] + off, F["r"] + off,
+                        x0, x1)
+
+    def wire(off, x):
+        return rr(off, x, x + 0.001).faces("<X").wires().val()
+
+    def loft(off0, x0, off1, x1):
+        return cq.Workplane("XY").add(cq.Solid.makeLoft([wire(off0, x0), wire(off1, x1)], True))
+
+    # the blank: its back edge broken 0.5 x 0.6 (no elephant's foot; clear of the bay's floor at d 13.2),
+    # straight sides, then the seat out to the face
+    # the seat stops 0.8 under the face and rises square to it: no knife edge round the face (the rim stays
+    # 0.8 thick), and the frame's chamfer shows as a 0.9 shadow line round the cover
+    x_top = xo - 0.8
+    n_top = -g + k * (x_top - x_low)
+    cov = (loft(-g - 0.5, xb, -g, xb + 0.6).union(rr(-g, xb + 0.6 - 0.001, x_low + 0.001))
+           .union(loft(-g, x_low, n_top, x_top)).union(rr(n_top, x_top - 0.001, xo)))
+    ys, d_lo, d_hi = ear_grille()                 # the speaker ear's slots, on the same lines
+    cov = cov.cut(union([prism_yd(y - 1.2, y + 1.2, d_lo, d_hi, 1.2, 1.2, xb - 1.0, xo + 1.0) for y in ys]))
+    da, db = c["span_d"]
+    hs = c["slit"] / 2
+    for sg, ye in ((1, F["y1"]), (-1, F["y0"])):  # the top and bottom (short) edges
+        n_in = ye - sg * (g + c["finger"])        # the fingers' inner face
+        n_slit = n_in - sg * c["slit"]
+        cov = cov.cut(box(xb - 1.0, xo + 1.0, min(n_in, n_slit), max(n_in, n_slit), da, db))
+        y_out = ye + sg * 3.0
+        cov = cov.cut(box(xb - 1.0, xo + 1.0, min(n_slit, y_out), max(n_slit, y_out),
+                          c["split_d"] - hs, c["split_d"] + hs))
+        # the hooks at the fingers' free ends: a 45 degree wedge from the back face, reaching c["hook"]
+        # past the opening's edge, its face touching the wall's inner edge (n 0, x X_EAR - 2.0) when seated
+        h, w = c["hook"], g + 0.65
+        # (its tip a 0.1 flat, so it is no knife edge on the plate; the face is on the same line)
+        prof = [(ye - sg * w, xb), (ye + sg * (h - 0.1), xb), (ye + sg * (h - 0.1), xb + 0.1),
+                (ye - sg * g, xb + h + g), (ye - sg * w, xb + h + g)]
+        for d0_, d1_ in ((c["split_d"] - hs - c["hook_len"], c["split_d"] - hs),
+                         (c["split_d"] + hs, c["split_d"] + hs + c["hook_len"])):
+            # the profile in (x, y), extruded along d
+            wedge = (cq.Workplane("XY").polyline([(x, y) for y, x in prof]).close()
+                     .extrude(d1_ - d0_).translate((0, 0, d0_)))
+            cov = cov.union(wedge)
+    nw, nd, nr = c["notch"]                       # the nail notch: back edge, middle, nd deep from the face
+    yc = (F["y0"] + F["y1"]) / 2
+    cov = cov.cut(prism_yd(yc - nw / 2, yc + nw / 2, F["d1"] - g - nr, F["d1"] + 3.0, 1.0, 0.0, xo - nd, xo + 1.0))
+    # the back corners and edge: the frame there is mostly the lid's flap (its front face FLAP_GAP behind the
+    # opening's line), and the flap's place varies with its own seam. There the seat steps in, 0.25 square to
+    # the chamfer, so the cover rests on the body alone
+    sh = 0.25 / math.cos(math.radians(44.0))           # in the plane, for 0.25 square to the seat
+    x_a = x_low + sh / k                               # where the narrower seat meets the plate's sides
+    narrow = loft(-g, x_a, n_top - sh, x_top).union(rr(n_top - sh, x_top - 0.001, xo + 0.001))
+    strip = box(x_a, xo + 1.0, -100.0, 100.0, F["d1"] - F["r"], F["d1"] + 6.0)
+    return cov.cut(strip.cut(narrow))
+
+
 def body():
     outer = shell(SEAT, D_RIM)
     for sx in (-1, 1):
@@ -849,11 +913,6 @@ def heel():
     ring_ = plan_prism(inner_plan, BASE_Z, zt).cut(plan_prism(inner_band, BASE_Z - 1, zt + 1))
     h = h.union(counter_to_D(ring_).intersect(outside).cut(head_env(0.2)))
 
-    for x in RIBS_X:
-        rib = box(x - 1.0, x + 1.0, 5.0, 60.0, D_RIM + LAP["gap"] + 0.1, D_RIM + 15.0).intersect(rim_prism(2.3, d0=D_RIM))
-        rib = rib.cut(rim_prism(0.0, d0=D_RIM - 1).cut(rim_prism(LAP["i1"] + 0.4, d0=D_RIM - 2))
-                      .intersect(box(-200, 200, -200, 200, D_RIM - 1, D_RIM + LAP["len"] + LAP["end"])))
-        h = h.union(rib)
 
     adds = [sbox_(sx * 57.8, sx * (X_EAR - W + 0.01), yb - W - 16.5, yb - W + 0.01, BASE_Z, BASE_Z + 4.0)
             for sx in (-1, 1)]
@@ -948,6 +1007,16 @@ def heel():
         boss = cyl(x, y, t["arm_d0"], t["d1"], t["r"])
         arm = box(min(x, sx * 95.0), max(x, sx * 95.0), y - t["r"], 95.0, t["arm_d0"], t["d1"]).intersect(env)
         tab = foot.union(boss).union(arm)
+        # Sloped braces carry both top tabs back to the side walls.
+        x_in, y_bot, m = x - sx * t["r"], y - t["r"], 0.75
+
+        def corbel(xa, xb_, d0_, d1_):
+            pts = [(xa, y_bot - m * (abs(xa) - abs(x_in))), (xa, y), (xb_, y), (xb_, y_bot - m * (abs(xb_) - abs(x_in)))]
+            return (cq.Workplane("XY").polyline(pts).close().extrude(d1_ - d0_).translate((0, 0, d0_))
+                    .intersect(env))
+
+        tab = tab.union(corbel(x_in, sx * 95.0, t["arm_d0"], t["d1"]))
+        tab = tab.union(corbel(x - sx * t["foot_r"], x + sx * t["foot_r"], D_RIM + t["gap"], t["arm_d0"] + 0.01))
         tab = tab.cut(teardrop_d(x, y, D_RIM - 1.0, t["d1"] + 1.0, CLEAR / 2, cap=2.4))
         seat = D_RIM + t["gap"] + t["floor"]
         tab = tab.cut(teardrop_d(x, y, seat, t["d1"] + 20.0, HEAD / 2, cap=HEAD / 2 + 0.6))
@@ -985,6 +1054,7 @@ def parts():
 
     coupon = coupon.cut(cyl(41.0, 1.5 + PILOT / 2, -1.0, 11, PILOT / 2))
 
+    port_face_up = np.array([[0, 0, -1, 0], [0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 1]], float)
     face_up = np.eye(4)
     seat_down = np.diag([1., -1., -1., 1.])
     return [
@@ -992,6 +1062,7 @@ def parts():
         ("02-body", b.mirror("XY"), seat_down),
         ("03-lid", l.mirror("XY"), face_up),
         ("04-heel", h.mirror("XY"), D2C),
+        ("05-bay-cover", bay_cover().mirror("XY"), port_face_up),
         ("g1-gauge-ring", g1.mirror("XY"), face_up),
         ("g2-gauge-seat", g2.mirror("XY"), seat_down),
         ("g3-gauge-screw", coupon, face_up),

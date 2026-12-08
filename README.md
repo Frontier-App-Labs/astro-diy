@@ -4,6 +4,8 @@
 
 ![Astro with its angled touch screen and vented white enclosure](docs/images/astro.webp)
 
+The removable right-side grille snaps over low-profile USB dongles. Lift it out for a wired connection. [Meet Astro at Frontier App Labs](https://frontierapplabs.com/astro) or download the [illustrated print and build guide](hardware/Astro-Build-Guide.pdf).
+
 ## Choose a place to start
 
 | If you want to… | Start here |
@@ -22,7 +24,7 @@ A 5.5-inch Waveshare touch screen sits above a Pi 5, active cooler, NVMe HAT and
 
 ![Rear of the Waveshare touch screen with the HDMI and USB adapters removed](docs/images/display.webp)
 
-**Build status.** An earlier enclosure was printed and assembled. The published heel revision adds two mounting tabs. Its physical fit is still awaiting verification. Print the gauges and check your own components before committing to a full set.
+**Build status.** An earlier enclosure was printed and assembled. The current heel braces its two mounting tabs against the sidewalls. The braced heel and removable grille still await physical fit checks. Print the gauges and check your own components before committing to a full set.
 
 ## Personal use and contributions
 

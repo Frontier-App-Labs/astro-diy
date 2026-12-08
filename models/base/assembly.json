@@ -166,6 +166,11 @@
       "name": "mic-dongle",
       "file": "mic-dongle.stl",
       "material": "white-plastic"
+    },
+    {
+      "name": "bay-cover",
+      "file": "bay-cover.stl",
+      "material": "case"
     }
   ]
 }

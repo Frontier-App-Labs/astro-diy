@@ -1,4 +1,4 @@
-"""Generate the four-part STEP assembly and seven print-oriented binary STLs."""
+"""Generate the enclosure STEP assembly and eight print-oriented binary STLs."""
 import argparse
 import re
 from pathlib import Path

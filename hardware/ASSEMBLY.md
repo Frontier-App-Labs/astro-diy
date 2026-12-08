@@ -36,6 +36,8 @@ With wall power disconnected, make these connections before seating the boards i
 8. **Secure the heel.** With the display protected, reach through the open bottom. Start **two M3 × 10** screws through the lower bosses into the body. Then start **two M3 × 10** screws through the upper tabs and plate into the body. Hand-tighten until the parts seat. If a screw resists immediately, back out and check its axis. Excess torque strips printed threads.
 9. **Fit feet and cable.** Clear support from all four underside recesses and apply the remaining four bumpers. Seat the power cable in the channel on the heel’s left side. It has separate seats for roughly 3–3.4 mm and 4.2–5 mm cable diameters. An incompatible cable needs different strain relief or a CAD change. Secure slack near the unit and keep the open bottom and rear grille clear.
 
+10. **Seat the port grille.** Plug in low-profile dongles first. Press the slotted face into the right-side frame until all four hooks engage. Lift at the rear notch for removal. Leave the bay open when a USB or Ethernet plug projects beyond the rim.
+
 ## First power and service
 
 Set the enclosure on a firm, level surface with air space behind it. Confirm that it stands on all four feet without rocking. Check the glass gap, display flex, fan lead, USB-C connector and SSD retainer before powering on. Repeat the picture, touch, sound and fan tests. Under your intended workload, check temperature and the Pi’s undervoltage and throttling indicators. If the fan stalls, a plug becomes hot, or the system reports undervoltage or throttling, shut down and inspect cooling and the entire power path.

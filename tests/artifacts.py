@@ -42,7 +42,7 @@ class MechanicalRelease(unittest.TestCase):
 
     def test_print_meshes(self):
         meshes = sorted((ROOT / "hardware/models/stl").glob("*.stl"))
-        self.assertEqual(len(meshes), 7)
+        self.assertEqual(len(meshes), 8)
         for p in meshes:
             with self.subTest(p=p.name):
                 payload = p.read_bytes()
@@ -63,6 +63,7 @@ class MechanicalRelease(unittest.TestCase):
         nodes = {n["name"] for n in scene["nodes"]}
         parts = json.loads((ROOT / "models/base/assembly.json").read_text())
         self.assertEqual({p["name"] for p in parts["parts"]} | {"ssd-retainer"}, nodes)
+        self.assertIn("bay-cover", nodes)
         self.assertEqual(parts["units"], "mm")
         self.assertTrue(all("uri" not in buf for buf in scene["buffers"] + scene.get("images", [])))
         for p in parts["parts"]:

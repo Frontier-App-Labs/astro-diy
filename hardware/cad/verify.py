@@ -1,4 +1,4 @@
-"""Check the exported assembly and seven prints without a physical printer."""
+"""Check the exported assembly and eight prints without a physical printer."""
 import argparse
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import numpy as np
 import trimesh
 
 NAMES = (
-    "01-visor-ring", "02-body", "03-lid", "04-heel",
+    "01-visor-ring", "02-body", "03-lid", "04-heel", "05-bay-cover",
     "g1-gauge-ring", "g2-gauge-seat", "g3-gauge-screw",
 )
 
@@ -16,7 +16,7 @@ def check(folder, reference=None):
     folder = Path(folder)
     stls = folder / "stl"
     if {p.stem for p in stls.glob("*.stl")} != set(NAMES):
-        raise ValueError("Expected exactly four enclosure STLs and three gauge STLs")
+        raise ValueError("Expected exactly four shell parts, a port grille and three gauges")
     for name in NAMES:
         path = stls / f"{name}.stl"
         mesh = trimesh.load_mesh(path)
@@ -33,8 +33,8 @@ def check(folder, reference=None):
         print(f"{name} passed")
     assembly = cq.importers.importStep(str(folder / "astro-enclosure.step"))
     solids = assembly.solids().vals()
-    if len(solids) != 4 or any(not s.isValid() or s.Volume() <= 0 for s in solids):
-        raise ValueError("Expected four valid STEP solids")
+    if len(solids) != 5 or any(not s.isValid() or s.Volume() <= 0 for s in solids):
+        raise ValueError("Expected five valid STEP solids")
     print("STEP assembly passed")
 
 
