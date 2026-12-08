@@ -33,7 +33,7 @@ All STLs use millimetres, sit on the bed at Z = 0, and include their print orien
 | [Port grille](models/stl/05-bay-cover.stl) | Slotted outer face up | 30.3 × 58.2 × 2.6 | Off |
 | [Heel](models/stl/04-heel.stl) | Sole down | 149 × 109 × 71 | Build-plate tree supports inside hollow |
 
-For PETG with a 0.4 mm nozzle, start with 0.20 mm layers, three walls, six top layers and five bottom layers. The design assumes about 18% infill in the frame, body and plate, and 60% in the heel for stability. For the heel, preview build-plate-only tree supports under the inner roof. The two upper tabs stand on sloped braces. Keep the visible outer surfaces clear. Remove all support from the four bumper recesses and screw passages before assembly. Use temperatures, cooling and bed adhesion appropriate to your filament and printer. A brim or skirt needs additional bed area.
+For PETG with a 0.4 mm nozzle, start with 0.20 mm layers, three walls, six top layers and five bottom layers. The design assumes about 18% infill in the frame, body and plate, and 60% in the heel for stability. For the heel, preview build-plate-only tree supports under the inner roof. The reference Ender-3 V3 KE G-code prints an eight-line brim around each support foot. The two upper tabs stand on sloped braces. Keep the visible outer surfaces clear. Remove all support from the four bumper recesses and screw passages before assembly. Use temperatures, cooling and bed adhesion appropriate to your filament and printer. A brim or skirt needs additional bed area.
 
 ## Editable CAD
 

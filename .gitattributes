@@ -6,3 +6,4 @@
 *.ttf binary
 *.npz binary
 *.gz binary
+*.pdf binary
