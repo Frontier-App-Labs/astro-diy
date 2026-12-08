@@ -12,6 +12,10 @@ Use the [parts list](PARTS.md) and [slicer settings](README.md#slicing). Shut do
 
 Stop if any check fails. Verify module revision, printer calibration, actual screw dimensions and clearance before modifying the model or printing the body. Check connector clearance by hand again during assembly.
 
+![Exploded Astro enclosure with the braced print-file heel and snap-in grille](images/05-Assembly.jpg)
+
+The heel detail shows the two upper mounting tabs and their sloped braces. The grille detail shows its inside face.
+
 ## Bench connections
 
 With wall power disconnected, make these connections before seating the boards in the enclosure.

@@ -11,7 +11,7 @@ FILES = (
     "models/src/vendor/kicad/LICENSE.md", "models/src/vendor/kicad/CC-BY-SA-4.0.txt",
     "hardware/README.md", "hardware/PARTS.md", "hardware/ASSEMBLY.md",
     "hardware/Astro-Build-Guide.pdf", "hardware/images/astro-grille.jpg", "hardware/images/gallery.jpg",
-    "hardware/images/printed-parts.png", "hardware/requirements.txt",
+    "hardware/images/05-Assembly.jpg", "hardware/images/printed-parts.png", "hardware/requirements.txt",
     "hardware/models/astro-enclosure.step",
     *(f"hardware/cad/{name}.py" for name in ("build", "case", "common", "fit", "verify")),
     *(f"hardware/models/stl/{name}.stl" for name in (
