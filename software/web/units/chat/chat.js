@@ -62,14 +62,14 @@ export function mountChat({ reading, composer, card, store, ui }) {
 
   function renderMessages(s) {
     const msgs = s.messages.slice(-60);
-    const key = (m) => `${m.id}:${m.text.length}:${m.state}:${m.role === 'user' && s.run && m.at > s.run.startedAt ? 'q' : ''}`;   // (a request stops waiting its turn when its run starts)
+    const key = (m) => `${m.id}:${m.text.length}:${m.state}`;   // (a request stops waiting its turn when its run starts)
     // Rebuild only when the list is not simply the old one plus more.
     const prefix = shown.length <= msgs.length && shown.every((k, i) => k === key(msgs[i]));
     if (!prefix) { reading.replaceChildren(); shown = []; live = null; }
     for (let i = shown.length; i < msgs.length; i++) {
       const m = msgs[i];
       if (live) { live.remove(); live = null; }
-      if (m.role === 'user') reading.append(el('div', `you${m.picture ? ' pictured' : ''}${s.run && m.at > s.run.startedAt ? ' queued' : ''}`, m.text));
+      if (m.role === 'user') reading.append(el('div', `you${m.picture ? ' pictured' : ''}${m.state === 'queued' ? ' queued' : m.state === 'error' ? ' failed' : ''}`, m.text));
       else { const d = el('div', `him${m.state === 'aborted' ? ' cut' : m.state === 'error' ? ' failed' : ''}`); fill(d, m.text); reading.append(d); }
       shown.push(key(m));
     }
@@ -77,7 +77,8 @@ export function mountChat({ reading, composer, card, store, ui }) {
     if (s.reply.text) {
       if (!live) live = el('div', 'him');
       // the answer being written keeps its place, before anything sent while he was writing it
-      const qi = s.run ? msgs.findIndex(m => m.role === 'user' && m.at > s.run.startedAt) : -1; const before = qi >= 0 ? reading.children[qi] : null;
+      const turn = msgs.findIndex(m => m.id === s.run?.userId);
+      const qi = turn >= 0 ? msgs.findIndex((m, i) => i > turn && m.role === 'user' && !m.answer) : -1; const before = qi >= 0 ? reading.children[qi] : null;
       if (before && before !== live) { if (live.nextSibling !== before) reading.insertBefore(live, before); } else if (!before && live !== reading.lastChild) reading.append(live);
       fill(live, s.reply.text);
     }
@@ -108,7 +109,7 @@ export function mountChat({ reading, composer, card, store, ui }) {
     else { pinned = true; if (ownKeys) api.close(); await store.command('send', { text }); }   // sent from his keys: they and the field leave, and he comes back to full size for the answer
     ui.touch();
   }
-  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } else if (e.key === 'Escape') { api.close(); } });
+  field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } else if (e.key === 'Escape') { e.stopPropagation(); api.close(); } });
   field.addEventListener('input', () => ui.touch());
   field.addEventListener('scroll', () => field.classList.toggle('over', field.scrollTop > 2), { passive: true });
   sendBtn.addEventListener('click', () => { submit(); field.focus(); });

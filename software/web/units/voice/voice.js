@@ -25,13 +25,17 @@ export function mountVoice({ faceButton, controls, store, ui }) {
       speaker.setAttribute('aria-label', muted ? 'Let him speak' : 'Mute his voice');
     }
     // The microphone block is the mark that he is listening for his name, and the one tap that ends it.
-    const k = `${s.wake.on}:${s.wake.available}:${s.wake.phrase}:${s.connection.status}`;
+    const k = `${s.wake.on}:${s.wake.available}:${s.wake.detector}:${s.wake.phrase}:${s.connection.status}`;
     if (k !== wakeKey) {
-      wakeKey = k; wake.hidden = !s.wake.available; const hears = s.wake.on && s.connection.status === 'online'; wake.classList.toggle('live', hears); wake.classList.toggle('dim', !hears);   // without the gateway he cannot hear his name, so the light goes out   // a small blue light on the block while he is listening for it
+      wakeKey = k; wake.hidden = !s.wake.available;
+      const detector = s.wake.detector;
+      const hears = s.wake.available && s.wake.on && s.connection.status !== 'local' &&
+        (detector === 'local' || ((detector === 'remote' || detector == null) && s.connection.status === 'online'));
+      wake.classList.toggle('live', hears); wake.classList.toggle('dim', !hears);
       wake.setAttribute('aria-label', s.wake.on ? `Stop listening for “${s.wake.phrase}”` : `Listen for “${s.wake.phrase}”`);
     }
     if (eye.hidden === s.device.camera) eye.hidden = !s.device.camera;
-    const listening = s.voice.status === 'listening';
+    const listening = s.connection.status !== 'local' && s.voice.status === 'listening';
     faceButton.setAttribute('aria-label', listening ? 'Finish talking' : 'Talk to him');
   };
 }

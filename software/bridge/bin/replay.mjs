@@ -20,7 +20,7 @@ for (const name of names) {
   for (const { t, input } of sc.steps) {
     s = reduce(s, { ...input, at: t });
     const phase = s.run ? s.run.phase : `idle${s.lastOutcome ? ` (${s.lastOutcome.kind})` : ''}`;
-    if (phase !== lastPhase) { console.log(`${T(t)}  phase -> ${phase}${s.run?.coldStart && phase === 'thinking' ? '  [cold start]' : ''}`); lastPhase = phase; }
+    if (phase !== lastPhase) { console.log(`${T(t)}  phase -> ${phase}${s.run?.modelWaitMs != null && phase === 'model-wait' ? `  [starting_model to model event: ${s.run.modelWaitMs} ms]` : ''}`); lastPhase = phase; }
     for (const a of s.activity) { const k = `${a.status}`; if (seenAct.get(a.id) !== k) { seenAct.set(a.id, k); console.log(`${T(t)}    activity ${a.status.padEnd(9)} ${a.name}: ${String(a.detail ?? a.title).slice(0, 70)}`); } }
     const plan = s.plan ? s.plan.steps.map(x => ({ completed: '✓', in_progress: '▶', pending: '·' }[x.status] ?? '?')).join('') : '';
     if (plan !== lastPlan) { lastPlan = plan; console.log(`${T(t)}    plan ${plan}  ${s.plan ? s.plan.steps.map(x => x.step).join(' | ').slice(0, 90) : ''}`); }

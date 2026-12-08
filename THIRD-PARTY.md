@@ -11,3 +11,5 @@ The personal-build license applies to Frontier’s original work. These componen
 | Storage and cooling | Original reference models follow [Geekworm’s X1001 documentation](https://wiki.geekworm.com/X1001), the [52Pi Armor Lite V5 drawings](https://wiki.52pi.com/index.php?title=ZP-0166) and the 2280 drive footprint. |
 
 [OpenClaw](https://openclaw.ai/) and [Home Assistant](https://www.home-assistant.io/) are independently maintained projects. Install them from their official distributions. Their code, names and trademarks remain subject to their respective licenses and policies. Dependencies installed by the package managers also retain their own licenses. No certification or sponsorship is claimed.
+
+Optional local hearing uses [Vosk](https://alphacephei.com/vosk/) and the user-supplied English model listed in the [Vosk model catalog](https://alphacephei.com/vosk/models). Optional voice activity detection uses [Silero VAD](https://github.com/snakers4/silero-vad), NumPy and ONNX Runtime. The setup guide identifies the compatible model variant. No model weights are distributed in this repository.

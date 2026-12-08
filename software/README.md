@@ -32,11 +32,30 @@ The shipped gateway client and protocol libraries are pinned to `2026.11.6`. Mat
 | Home Assistant | Install your own [Home Assistant](https://www.home-assistant.io/installation/), and open its **User profile → Security** page to create a [long-lived access token](https://www.home-assistant.io/docs/authentication/). Run `bin/configure home` and enter your own base URL and token. A local default is `http://127.0.0.1:8123`. Restart Astro. | The bridge reads available entity states for thermostat, weather, air quality, timers and doorbell notifications. A timer request can create, start or cancel Home Assistant timers subject to the token's permissions. For other device actions, separately authorize the appropriate tools in your OpenClaw configuration. |
 | Tap to talk | Run `bin/configure stt`. Enter a full OpenAI-compatible transcription endpoint, the desired model and any token. On Linux, install PipeWire's `pw-record` and select the intended default microphone. | When you tap the face, the bridge sends the captured utterance to that endpoint. No mic is opened with empty settings. |
 | Voice and lip sync | Run `bin/configure tts` with a full OpenAI-compatible speech endpoint that returns 16-bit PCM WAV. Specify a voice that service provides. On Linux, install `pw-play` and choose the default output. | Assistant reply text goes to that endpoint. Audio is played locally and drives the animated mouth. |
-| Wake phrase and echo cancellation | Once speech is configured, run `bin/configure wake` to choose your phrase and explicitly enable it. Use `bin/configure echo` if your PipeWire installation has `pw-cli` and the WebRTC echo-cancellation module. | With wake listening on and the live face open, short speech segments go to your configured transcription service to check for the phrase. The face's wake control can turn it off. |
+| Wake phrase and interruption | Run `bin/configure wake`. Choose **local** or **service** detection. For interruptions during speech, use local detection and enable `bin/configure echo` on a PipeWire device that supports echo cancellation. | Local mode checks candidate audio on the device. Service mode sends candidate clips to your transcription service. An addressed request uses the configured transcription service when available. |
+| Slow-response notices | Run `bin/configure acknowledge` to enable spoken updates on slow voice requests. | The configured speech service renders short status phrases. Fast replies skip the notice. |
 | Local camera | Run `bin/configure camera` to allow detection. USB cameras use Video4Linux and FFmpeg. A Pi camera uses `rpicam-hello` and `rpicam-still`. | A user-requested picture stays in memory and can be attached to the next agent message. The camera is not scanned by default. |
 | Home cameras | After configuring Home Assistant, run `bin/configure home-cameras`. Choose separately whether motion may open live views automatically. | Doorbell images and supported WebRTC streams appear on the display. Their auth and network route are controlled by your Home Assistant installation. |
 
 Restart the bridge after configuration changes. Keep service accounts scoped to the entities and actions you wish to expose. Apply your gateway's approval policies for other tools and home-control actions.
+
+## Local wake setup
+
+Local wake is optional. A fresh install and the offline demos do not open a microphone. On Linux, install PipeWire with `pw-record` and `pw-play` and select the intended microphone and speaker. Use Python with `venv` support. The default configuration directory is `~/.config/astro-diy`. These commands also respect a custom configuration path.
+
+```sh
+cfg="${ASTRO_FACE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/astro-diy}"
+(umask 077 && mkdir -p "$cfg/hear" && python3 -m venv "$cfg/hear/env")
+"$cfg/hear/env/bin/python" -m pip install vosk
+```
+
+Download **vosk-model-small-en-us-0.15** from the [Vosk model catalog](https://alphacephei.com/vosk/models). Extract it so the file `$cfg/hear/vosk-model-small-en-us-0.15/am/final.mdl` exists. Run `bin/configure wake`, select **local**, and restart the bridge. Say **“Astro”** or **“Hey Astro.”** If the worker is starting or recovering, local mode waits. It never hands an unrecognized room clip to the transcription service. After a wake, the request goes to configured transcription. When that service is unavailable the local model can transcribe the request. Commands sent to OpenClaw still require a gateway connection.
+
+For interruption during a reply, enable `bin/configure echo`. Astro briefly pauses playback to check a likely voice on the echo-cancelled input. A confirmed name stops that reply and opens listening. An unrelated sound lets playback continue. Room acoustics and speech volume affect recognition.
+
+**Optional voice activity detection.** Install `numpy` and `onnxruntime` in the same Python environment. The worker expects the `silero_vad_v6.onnx` variant shipped with [faster-whisper 1.2.1](https://github.com/SYSTRAN/faster-whisper/tree/v1.2.1/faster_whisper/assets), with `input`, `h` and `c` inputs. Save it as `$cfg/hear/silero_vad.onnx` and run `bin/configure vad`. The bridge uses microphone levels when local voice activity detection is disabled. No weights are bundled or downloaded by the bridge.
+
+**Spoken status.** After six seconds, a gateway-accepted spoken request can receive one short update if its reply has not started. A model-specific update follows an explicit gateway startup or waiting status. These events cannot establish whether model weights were evicted. Local wake-model loading appears separately on the screen.
 
 ## Start the kiosk
 

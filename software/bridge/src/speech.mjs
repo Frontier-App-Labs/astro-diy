@@ -5,14 +5,20 @@
 // with the reply so far, complete sentences are queued, the next sentence's audio is fetched
 // while the current one plays. The loudness of what is actually playing is reported so the
 // mouth can move with the real sound.
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { progressiveWav } from './progressive.mjs';
 import { spawn } from 'node:child_process';
 import { mouthTrack, mouthTrackFromText } from './mouth.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CONFIG_DIR, readPrefs, writePrefs } from './store.mjs';
+import { debugLog, debugOn } from './debug.mjs';
 
 const LEAD_MS = Number(process.env.ASTRO_FACE_SPEECH_LEAD_MS) || 110;   // from handing the sound to the player to hearing it
 const MAX_SENTENCE_CHARS = 420;
+const MAX_PENDING = 64;  // plus one overflow notice and one timer chime when ordinary slots are full
+const OVERFLOW_NOTICE = "There's more in the chat.";
 
 export function loadTtsEnv() {
   const out = { url: null, model: null, voice: null, token: null };
@@ -49,9 +55,9 @@ export function speakable(text) {
 
 const ABBREVIATIONS = new Set(['dr', 'mr', 'mrs', 'ms', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'e.g', 'i.e', 'no', 'fig', 'approx', 'inc', 'ltd', 'co', 'u.s', 'a.m', 'p.m', 'ca', 'est']);
 
-/** Split text into sentences; returns [sentences that are complete, the unfinished rest]. */
-export function takeSentences(text) {
-  const out = []; let start = 0;
+// Visit one sentence at a time. A stalled player can stop parsing as soon as its queue fills.
+function* sentenceEnds(text) {
+  let start = 0;
   const re = /[.!?]+["')\]*_]*(?=\s)|\n+/g;
   let m;
   while ((m = re.exec(text))) {
@@ -63,13 +69,29 @@ export function takeSentences(text) {
       const lineStart = /(^|\n)\s*\S*$/.test(before);
       if (ABBREVIATIONS.has(word) || /^[a-z]$/.test(word) || (/^\d+$/.test(word) && lineStart)) continue;
     }
-    const piece = text.slice(start, end);
-    if (piece.trim()) out.push(piece);
+    yield end;
     start = end;
   }
-  let rest = text.slice(start);
-  while (rest.length > MAX_SENTENCE_CHARS) { const cut = rest.lastIndexOf(' ', MAX_SENTENCE_CHARS); const at = cut > 0 ? cut : MAX_SENTENCE_CHARS; out.push(rest.slice(0, at)); rest = rest.slice(at); }
-  return [out, rest];
+  while (text.length - start > MAX_SENTENCE_CHARS) {
+    const end = start + splitAt(text, start);
+    yield end;
+    start = end;
+  }
+}
+
+// Prefer a whole word and do not split a Unicode surrogate pair in a long token.
+function splitAt(text, start = 0) {
+  const part = text.slice(start, start + MAX_SENTENCE_CHARS + 1);
+  const space = part.lastIndexOf(' ', MAX_SENTENCE_CHARS);
+  if (space > 0) return space;
+  return /[\uD800-\uDBFF]/.test(part[MAX_SENTENCE_CHARS - 1]) ? MAX_SENTENCE_CHARS - 1 : MAX_SENTENCE_CHARS;
+}
+
+/** Returns [complete sentences, the unfinished rest]. */
+export function takeSentences(text) {
+  const out = []; let start = 0;
+  for (const end of sentenceEnds(text)) { const piece = text.slice(start, end); if (piece.trim()) out.push(piece); start = end; }
+  return [out, text.slice(start)];
 }
 
 function parseWav(buf) {
@@ -85,6 +107,9 @@ function parseWav(buf) {
   return { ...fmt, pcm: data };
 }
 
+const STALL_MS = 15000;       // nothing new from the speech service for this long: that try has failed
+const FETCH_MAX_MS = 180000;  // and no sentence waits longer than this in all
+
 export class Speaker {
   /** emit(name, data): 'speech' { status: 'speaking' | 'off', level, muted } */
   /** `silent`: for recorded scenarios. Everything happens as it would (sentences, timing, a moving level) with no request and no sound. */
@@ -95,7 +120,6 @@ export class Speaker {
     this.playing = null;        // { child, timer }
     this.spokenChars = 0;       // how much of the current reply has been queued
     this.generation = 0;        // bumps on stop(), so late audio is dropped
-    process.once('exit', () => { try { this.playing?.child.kill('SIGTERM'); } catch {} });
   }
 
   get available() { return this.silent || Boolean(loadTtsEnv().url); }
@@ -107,59 +131,188 @@ export class Speaker {
   }
 
   /** Start of a new reply. */
-  begin() { this.stop(); this.spokenChars = 0; }
+  begin() { this.stop(); this.open(); }
   /** Another reply begins while nothing was asked: what he is still saying is left to finish first. */
-  open() { this.spokenChars = 0; }
+  open() { this.skipReplyAudio = false; this.bufferWholeReply = false; this.spokenChars = 0; this.firstChunk = true; }
   /** A whole reply at once (one that arrived complete), after whatever he is already saying. */
   sayAll(text) {
     if (this.muted || !this.available) return false;
-    const [sentences, rest] = takeSentences(String(text ?? ''));
-    for (const s of [...sentences, rest]) { const line = speakable(s); if (line.length > 1) this.enqueue(line, null); }
+    this.readSentences(String(text ?? ''), true, null, true);
     return true;
   }
 
   /** The reply so far. Queues any sentences that have completed since the last call. */
   feed(textSoFar, { final = false, voice = null } = {}) {
-    if (this.muted || !this.available) return;
+    if (this.muted || this.skipReplyAudio || !this.available) return;
+    // His first words go as soon as the reply's first clause is written ("I turned on the living room lights, ..."), not
+    // when its first sentence ends: a shorter first piece of sound also comes back from the speech service sooner.
+    if (this.firstChunk) {
+      const m = /^([^.!?\n]{18,}?[,;:\u2014\u2013])\s/.exec(textSoFar.slice(this.spokenChars, this.spokenChars + MAX_SENTENCE_CHARS + 1));
+      if (m && m[1].trim().split(/\s+/).length >= 4) {
+        const say = speakable(m[1]);
+        if (say.length > 1) {
+          this.spokenChars += m[0].length;
+          this.firstChunk = false;
+          if (!this.enqueue(say, voice, true)) { this.skipReplyAudio = true; return; }
+        }
+      }
+    }
     const fresh = textSoFar.slice(this.spokenChars);
-    const [sentences, rest] = takeSentences(fresh);
-    let consumed = fresh.length - rest.length;
-    const list = [...sentences];
-    if (final && rest.trim()) { list.push(rest); consumed = fresh.length; }
-    this.spokenChars += consumed;
-    for (const s of list) { const say = speakable(s); if (say.length > 1) this.enqueue(say, voice); }
+    const read = this.readSentences(fresh, final, voice, true);
+    if (read < 0) this.skipReplyAudio = true;
+    else { this.spokenChars += read; if (read) this.firstChunk = false; }
   }
 
-  enqueue(text, voice = null) {
-    this.queue.push({ text, voice, gen: this.generation, audio: null });
-    this.prefetch();
-    if (!this.playing) this.next();
+  readSentences(text, final, voice, notice) {
+    const accept = raw => { const line = speakable(raw); return line.length < 2 || this.enqueue(line, voice, notice); };
+    let start = 0;
+    for (const end of sentenceEnds(text)) {
+      if (!accept(text.slice(start, end))) return -1;
+      start = end;
+    }
+    if (final) return accept(text.slice(start)) ? text.length : -1;
+    return start;
+  }
+
+  /** A short soft blip the moment he hears his name, so you know he is listening before you look.
+   *  Made here from two tones (no sound file). Not while he is talking: then he stops, and his face says the rest. */
+  wakeChime() {
+    if (this.silent || this.muted || this.playing) return;
+    const rate = 24000; const n = Math.floor(rate * 0.17); const pcm = Buffer.alloc(n * 2); let ph = 0;
+    for (let i = 0; i < n; i++) { const t = i / rate; ph += 2 * Math.PI * (t < 0.07 ? 784 : 1175) / rate; const env = Math.min(1, i / (rate * 0.006)) * Math.exp(-t * 13); pcm.writeInt16LE(Math.round(Math.sin(ph) * env * 0.24 * 32767), i * 2); }
+    this.queue.unshift({ text: '', voice: null, gen: this.generation, audio: Promise.resolve({ rate, channels: 1, pcm }), always: true });
+    this.next();
+  }
+
+  // Pre-render short notices sequentially in memory. A slow turn may use a notice
+  // that is already available. It never waits for synthesis or queues one behind a reply.
+  async prepareAck(text = 'On it.') {
+    if (this.silent || !this.available || readPrefs().acknowledge !== true) return;
+    if (this.preparingAcks) return this.preparingAcks;
+    const cache = this.ackClips ??= new Map();
+    const phrases = [['generic', String(text).slice(0, MAX_SENTENCE_CHARS)],
+      ['model-start', 'Waiting for the reply model to start.'],
+      ['model-wait', 'Waiting for the reply model to respond.']];
+    this.preparingAcks = (async () => {
+      for (const [kind, line] of phrases) {
+        if (cache.get(kind)?.text === line) continue;
+        try {
+          const audio = await this.fetchAudio(line);
+          cache.set(kind, {text: line, audio});
+        } catch { this.log(`speech: could not prepare the ${kind} notice`); }
+      }
+    })();
+    try { await this.preparingAcks; } finally { this.preparingAcks = null; }
+  }
+
+  acknowledge(kind = 'generic') {
+    const clip = this.ackClips?.get(kind);
+    if (!clip || this.muted || this.playing || this.queue.length) return false;
+    this.queue.push({ text: clip.text, voice: null, gen: this.generation, audio: Promise.resolve(clip.audio) });
+    this.next(); debugLog(this.log, `speech: played the ${kind} wait notice`); return true;
+  }
+
+  enqueue(text, voice = null, notice = false) {
+    while (text.length) {
+      if (this.queue.length >= MAX_PENDING) {
+        if (notice && !this.queue.some(item => item.overflow)) {
+          this.queue.push({ text: OVERFLOW_NOTICE, voice, gen: this.generation, audio: null, overflow: true });
+          this.log('speech: playback queue full; remainder available in chat');
+        }
+        return false;
+      }
+      const cut = text.length > MAX_SENTENCE_CHARS ? splitAt(text) : text.length;
+      // A slice of a huge reply can keep its full backing string alive. Own only the queued characters.
+      const piece = Buffer.from(text.slice(0, cut).trim(), 'utf16le').toString('utf16le');
+      text = text.slice(cut).trimStart();
+      if (!piece) continue;
+      debugLog(this.log, `speech: a sentence of ${piece.length} characters is next in line (${this.queue.length} ahead of it)`);
+      this.queue.push({ text: piece, voice, gen: this.generation, audio: null });
+      this.prefetch();
+      if (!this.playing) this.next();
+    }
+    return true;
   }
 
   /** Audio is asked for only for the next two sentences: the service refuses a crowd of requests at once. */
   prefetch() {
-    for (const item of this.queue.slice(0, 2)) {
+    for (const item of this.queue.slice(0, this.playing ? 1 : 2)) {
       if (item.audio) continue;
-      item.audio = this.silent ? Promise.resolve({ silent: true, durationMs: Math.max(700, item.text.length * 62) })
-        : this.fetchAudio(item.text, item.voice).catch((e) => { this.log(`speech: ${e?.message ?? e}`); return null; });
+      if (this.silent) {
+        item.audio = Promise.resolve({ silent: true, durationMs: Math.max(700, item.text.length * 62) });
+        continue;
+      }
+      const controller = new AbortController();
+      (this.downloads ??= new Set()).add(controller);
+      item.audio = new Promise(resolve => {
+        const startPlayback = audio => {
+          if (this.playing?.item !== item || this.bufferWholeReply) return false;
+          resolve(audio);
+          return true;
+        };
+        this.fetchAudio(item.text, item.voice, startPlayback, controller.signal)
+          .then(resolve, e => {
+            if (!controller.signal.aborted) this.log(`speech: ${e.message}`);
+            resolve(null);
+          })
+          .finally(() => this.downloads.delete(controller));
+      });
     }
   }
 
-  async fetchAudio(text, voice = null) {
-    const env = loadTtsEnv(); let last = null;
+  /** His voice for one sentence. On a slow connection a sentence can take longer to arrive than he takes to say it; a
+   *  download still coming in is never thrown away (it once had 30 s in all, and a slow one started again from nothing).
+   *  He gives up on a try only when nothing has arrived for STALL_MS. The log gets the times, never the words. */
+  async fetchAudio(text, voice = null, onReady = null, signal = null) {
+    const env = loadTtsEnv(); let last = null; const started = Date.now();
     for (let attempt = 0; attempt < 3; attempt++) {
+      signal?.throwIfAborted();
+      let progressive = null, released = false;
       if (attempt) await new Promise(r => setTimeout(r, 400 * attempt));
+      const stalled = new AbortController(); let timer = null;
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => stalled.abort(new Error(`his voice stopped arriving for ${STALL_MS / 1000} s`)), STALL_MS); };
       try {
+        arm();
         const res = await fetch(env.url, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...(env.token ? { authorization: `Bearer ${env.token}` } : {}) },
           body: JSON.stringify({ model: env.model ?? 'tts-1', input: text, voice: voice ?? env.voice ?? 'default', response_format: 'wav' }),
-          signal: AbortSignal.timeout(30000),
+          signal: AbortSignal.any([stalled.signal, AbortSignal.timeout(FETCH_MAX_MS), ...(signal ? [signal] : [])]),
         });
-        if (res.ok) return parseWav(Buffer.from(await res.arrayBuffer()));
+        if (res.ok) {
+          let parts = [], total = 0, firstAt = 0, headerChecked = !onReady;
+          for await (const chunk of res.body) {
+            arm();
+            firstAt ||= Date.now();
+            total += chunk.length;
+            if (total > 32 * 1024 * 1024) throw new Error('voice response too large');
+            if (progressive) progressive.append(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+            else {
+              parts.push(chunk);
+              if (!headerChecked && total >= 44) {
+                headerChecked = true;
+                const prefix = Buffer.concat(parts);
+                progressive = progressiveWav(prefix, firstAt);
+                if (progressive) { progressive.append(prefix.subarray(44)); parts = []; }
+              }
+            }
+            if (progressive && !released && progressive.ready(Date.now())) {
+              released = onReady(progressive) !== false;
+            }
+          }
+          progressive?.finish();
+          const audio = progressive ?? parseWav(Buffer.concat(parts));
+          const secs = audio.pcm.length / (audio.rate * audio.channels * 2), took = (Date.now() - started) / 1000;
+          if (took > 3 || attempt || debugOn()) this.log(`speech: ${secs.toFixed(1)} s of his voice took ${took.toFixed(1)} s to arrive${attempt ? ` (try ${attempt + 1})` : ''}`);
+          return audio;
+        }
         last = new Error(`text-to-speech answered ${res.status}`);
         if (res.status !== 429 && res.status < 500) break;       // busy or a passing fault is worth another try; a refusal is not
-      } catch (e) { last = e; }
+      } catch (e) {
+        progressive?.finish(e);
+        if (released || signal?.aborted) throw e;   // replaying would repeat words already heard
+        last = e;
+      } finally { clearTimeout(timer); }
     }
     throw last;
   }
@@ -168,7 +321,7 @@ export class Speaker {
     this.prefetch();
     const item = this.queue.shift();
     if (!item) { this.emit('speech', { status: 'off', level: 0, text: null }); return; }
-    this.playing = { child: null, timer: null };
+    this.playing = { child: null, timer: null, item };
     this.prefetch();
     const audio = await item.audio;
     if (item.gen !== this.generation) return;           // stopped while fetching
@@ -189,59 +342,116 @@ export class Speaker {
       this.playing = { child: null, timer, finish };
     });
     const { rate, channels, pcm } = audio;
+    const streaming = audio.chunks && audio.received < pcm.length;
     return new Promise((resolve) => {
       // What his mouth does for this sentence is worked out from the sound itself before it plays, and
       // sent once with the moment it starts; the screen then keeps time by its own clock.
-      let mouth = null; if (!wordless) { try { mouth = mouthTrack(pcm, rate, channels, text); } catch (e) { this.log(`speech: mouth ${e?.message ?? e}`); } }
+      let mouth = null; if (!wordless) { try { mouth = streaming
+        ? mouthTrackFromText(text, pcm.length * 1000 / (rate * channels * 2))
+        : mouthTrack(pcm, rate, channels, text); } catch (e) { this.log(`speech: mouth ${e?.message ?? e}`); } }
       const child = spawn('pw-play', [...(this.echo?.sink ? ['--target', this.echo.sink] : []), '--rate', String(rate), '--channels', String(channels), '--format', 's16', '--raw', '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
       const said = { text, durationMs: Math.round((pcm.length / (rate * channels * 2)) * 1000), mouth };
-      this.emit('speech', { status: 'speaking', level: 0, startedAt: Date.now() + LEAD_MS, ...said });
+      const begun = Date.now() + LEAD_MS;
+      this.emit('speech', { status: 'speaking', level: 0, startedAt: begun, ...said });
+      if (!wordless) debugLog(this.log, `speech: saying ${(said.durationMs / 1000).toFixed(1)} s${this.lastEndAt && Date.now() - this.lastEndAt < 120000 ? ` after ${((Date.now() - this.lastEndAt) / 1000).toFixed(1)} s of quiet` : ''}`);
+      const player = { child, timer: null, said, wordless, begun, pausedAt: 0, heldMs: 0, holds: new Set() };
+      this.playing = player;
+      const stopChild = () => {
+        if (player.pausedAt) child.kill('SIGCONT');
+        child.kill('SIGTERM');
+      };
+      process.once('exit', stopChild);
       let done = false;
-      const finish = () => { if (done) return; done = true; resolve(); };
-      this.playing = { child, timer: null, said, wordless, begun: Date.now() + LEAD_MS, pausedAt: 0, heldMs: 0 };
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(player.timer);
+        if (streaming) { audio.onComplete = null; audio.onFailure = null; }
+        process.off('exit', stopChild);
+        resolve();
+      };
       child.on('error', (e) => { this.log(`speech: pw-play ${e.message}`); finish(); });
-      child.on('close', finish);
+      child.on('close', () => { this.lastEndAt = Date.now(); finish(); });
       child.stdin.on('error', () => {});
-      child.stdin.end(pcm);
+      if (streaming) {
+        // Recheck at the last safe moment. If throughput drops, hold both the player
+        // and its mouth clock until the remainder arrives, then use full sentences for
+        // the rest of this reply. No bytes are replayed or skipped.
+        player.checkBuffer = () => {
+          clearTimeout(player.timer);
+          if (done || player !== this.playing || player.pausedAt || audio.received === pcm.length) return;
+          const receivedMs = audio.received * 1000 / (rate * channels * 2);
+          const bufferedUntil = begun + player.heldMs + receivedMs;
+          const remaining = bufferedUntil - Date.now() - 150;
+          if (remaining > 0) {
+            player.timer = setTimeout(player.checkBuffer, Math.ceil(remaining));
+          } else if (this.pause('buffer', bufferedUntil)) {
+            this.bufferWholeReply = true;
+            debugLog(this.log, 'speech: waiting for the rest of the sentence before the player runs out');
+          }
+        };
+        audio.onComplete = () => {
+          if (this.playing !== player) return;
+          clearTimeout(player.timer);
+          try { said.mouth = mouthTrack(pcm, rate, channels, text); said.measuredMouth = true; }
+          catch (e) { this.log(`speech: mouth ${e.message}`); }
+          if (player.holds.has('buffer')) this.resume('buffer');
+          else if (!player.pausedAt) this.emit('speech', { ...said, startedAt: begun + player.heldMs });
+        };
+        audio.onFailure = stopChild;
+        const source = Readable.from(audio.chunks());
+        pipeline(source, child.stdin).catch(stopChild);
+        player.checkBuffer();
+      } else child.stdin.end(pcm);
     });
   }
 
   /** Says a line that is not a reply: trying a voice, or a check that sound works. Added to whatever is already queued. */
   say(text, voice = null) {
     if (!this.available) return false;
-    const [sentences, rest] = takeSentences(String(text).slice(0, 800));
-    for (const s of [...sentences, rest]) { const line = speakable(s); if (line.length > 1) this.enqueue(line, voice); }
-    return true;
+    return this.readSentences(String(text).slice(0, 800), true, voice, false) >= 0;
   }
 
   /** A soft two-note chime, made here from two tones (no sound file). Played even when his voice is muted: a timer has to be heard. */
   chime() {
-    if (this.silent || !this.available) return;
+    if (this.silent || (this.queue.length >= MAX_PENDING && this.queue.some(item => item.timerChime))) return;
     const rate = 24000; const note = (hz, ms, gain) => { const n = Math.floor(rate * ms / 1000); const b = Buffer.alloc(n * 2); for (let i = 0; i < n; i++) { const t = i / rate; const env = Math.min(1, i / (rate * 0.012)) * Math.exp(-t * 5.5); b.writeInt16LE(Math.round(Math.sin(2 * Math.PI * hz * t) * env * gain * 32767), i * 2); } return b; };
     const pcm = Buffer.concat([note(659.25, 260, 0.32), note(987.77, 620, 0.3)]);
-    this.queue.push({ text: '', voice: null, gen: this.generation, audio: Promise.resolve({ rate, channels: 1, pcm }), always: true });
+    this.queue.push({ text: '', voice: null, gen: this.generation, audio: Promise.resolve({ rate, channels: 1, pcm }), always: true, timerChime: true });
     if (!this.playing) this.next();
   }
 
   /** Someone has started talking over him: he holds his sentence where it is. Returns whether he was speaking. */
-  pause() {
-    const p = this.playing; if (!p?.child || p.pausedAt || p.wordless) return false;
-    try { p.child.kill('SIGSTOP'); } catch { return false; }
-    p.pausedAt = Date.now(); this.emit('speech', { status: 'paused' });
+  pause(reason = 'user', endOfBuffer = Infinity) {
+    const p = this.playing;
+    if (!p?.child || p.wordless || p.holds.has(reason)) return false;
+    if (!p.pausedAt) {
+      if (!p.child.kill('SIGSTOP')) return false;
+      clearTimeout(p.timer);
+      // A delayed timer cannot move the mouth past the last frame actually received.
+      p.pausedAt = Math.min(Date.now(), endOfBuffer);
+      p.holds.add(reason);
+      this.emit('speech', { status: 'paused' });
+    } else p.holds.add(reason);
     return true;
   }
-  /** It was not for him: he carries on from where he stopped. */
-  resume() {
-    const p = this.playing; if (!p?.child || !p.pausedAt) return false;
-    const at = Math.max(0, p.pausedAt - p.begun - p.heldMs);             // how far into the sentence he had got
-    p.heldMs += Date.now() - p.pausedAt; p.pausedAt = 0;
-    try { p.child.kill('SIGCONT'); } catch { return false; }
-    this.emit('speech', { status: 'speaking', level: 0, startedAt: Date.now() + 30 - at, ...p.said });
+
+  resume(reason = 'user') {
+    const p = this.playing;
+    if (!p?.pausedAt || !p.holds.delete(reason)) return false;
+    if (p.holds.size) return true;
+    if (!p.child.kill('SIGCONT')) return false;
+    p.heldMs += Date.now() - p.pausedAt;
+    p.pausedAt = 0;
+    this.emit('speech', { status: 'speaking', level: 0, startedAt: p.begun + p.heldMs, ...p.said });
+    p.checkBuffer?.();
     return true;
   }
 
   /** Stop talking now (a new message, Stop, or mute). */
   stop() {
+    for (const controller of this.downloads ?? []) controller.abort();
+    this.skipReplyAudio = true;    // later deltas of a hushed reply stay quiet until open()
     this.generation++;
     this.queue = [];
     const p = this.playing; this.playing = null;
